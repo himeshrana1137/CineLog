@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.model.TmdbImageItem
+import com.example.ui.components.ConfigureDialogSystemBars
 import com.example.ui.theme.CineCharcoal
 import com.example.ui.theme.CineElevated
 import com.example.ui.theme.CineLogTheme
@@ -134,6 +135,7 @@ fun WallpaperCropDialog(
         val accent = MaterialTheme.colorScheme.primary
         val wrapDark = !CineTheme.extraColors.isDark
         val dialogBody: @Composable () -> Unit = {
+        ConfigureDialogSystemBars(darkIcons = false)
         Surface(
             color = CineObsidian,
             contentColor = MaterialTheme.colorScheme.onBackground,

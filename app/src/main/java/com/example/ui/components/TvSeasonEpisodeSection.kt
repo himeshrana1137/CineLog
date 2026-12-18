@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -34,19 +35,25 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,6 +68,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.data.model.EpisodeWatchDateUtils
 import com.example.data.model.TvProgressCalculator
 import com.example.data.model.TvSeasonSummary
 import com.example.data.model.TvWatchStatus
@@ -70,6 +78,19 @@ import com.example.ui.EarlierSeasonsPrompt
 import com.example.ui.SeasonEpisodesLoadState
 import com.example.ui.theme.CineTheme
 
+private enum class BulkDiaryChoice {
+    DONT_ADD,
+    TODAY,
+    PICK_DATE,
+}
+
+private sealed interface BulkDiaryTarget {
+    data class SingleSeason(val season: TvSeasonSummary) : BulkDiaryTarget
+    data class EarlierSeasonsChoice(val markAllUpToTarget: Boolean) : BulkDiaryTarget
+    data object MarkAll : BulkDiaryTarget
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TvSeasonEpisodeSection(
     tvId: Long,
@@ -84,16 +105,29 @@ fun TvSeasonEpisodeSection(
     earlierSeasonsPrompt: EarlierSeasonsPrompt?,
     onExpandSeason: (Int) -> Unit,
     onRetrySeason: (Int) -> Unit,
-    onToggleSeasonWatched: (TvSeasonSummary) -> Unit,
+    onToggleSeasonWatched: (TvSeasonSummary, Long?) -> Unit,
     onToggleEpisodeWatched: (TvSeasonSummary, Int) -> Unit,
-    onMarkAllSeasonsWatched: () -> Unit,
+    onUpdateEpisodeWatchDate: (TvSeasonSummary, Int, Long) -> Unit,
+    onMarkAllSeasonsWatched: (Long?) -> Unit,
     onResetProgress: () -> Unit,
-    onConfirmEarlierSeasons: (Boolean) -> Unit,
+    onConfirmEarlierSeasons: (Boolean, Long?) -> Unit,
     onDismissEarlierPrompt: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var showSpecials by remember(tvId) { mutableStateOf(false) }
     val expandedSeasons = remember(tvId) { mutableStateMapOf<Int, Boolean>() }
+
+    var pendingDiaryTarget by remember(tvId) { mutableStateOf<BulkDiaryTarget?>(null) }
+    var selectedDiaryChoice by remember { mutableStateOf(BulkDiaryChoice.DONT_ADD) }
+    var pickedBulkDateMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var showBulkDatePicker by remember { mutableStateOf(false) }
+    var editingEpisodeTarget by remember(tvId) { mutableStateOf<Triple<TvSeasonSummary, Int, Long>?>(null) }
+
+    fun openBulkDiaryDialog(target: BulkDiaryTarget) {
+        selectedDiaryChoice = BulkDiaryChoice.DONT_ADD
+        pickedBulkDateMillis = System.currentTimeMillis()
+        pendingDiaryTarget = target
+    }
 
     val loadedEpisodeDetails = remember(episodeStates) {
         episodeStates.mapNotNull { (sNum, state) ->
@@ -241,7 +275,7 @@ fun TvSeasonEpisodeSection(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Button(
-                        onClick = onMarkAllSeasonsWatched,
+                        onClick = { openBulkDiaryDialog(BulkDiaryTarget.MarkAll) },
                         enabled = !isSavingProgress && seasons.any { !it.isSpecial && it.episodeCount > 0 },
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
@@ -354,6 +388,14 @@ fun TvSeasonEpisodeSection(
                     val isExpanded = expandedSeasons[season.seasonNumber] == true
                     val epState = episodeStates[season.seasonNumber] ?: SeasonEpisodesLoadState.Idle
 
+                    val hasEarlierUnwatched = !season.isSpecial && season.seasonNumber > 1 && seasons.any { earlier ->
+                        !earlier.isSpecial &&
+                            !earlier.isUpcoming &&
+                            earlier.episodeCount > 0 &&
+                            earlier.seasonNumber < season.seasonNumber &&
+                            (watchedSeasonsMap[earlier.seasonNumber]?.isConsideredWatched(earlier.episodeCount) != true)
+                    }
+
                     SeasonAccordionCard(
                         season = season,
                         isSeasonWatched = isSeasonWatched,
@@ -363,6 +405,7 @@ fun TvSeasonEpisodeSection(
                         } else {
                             seasonDoc?.watchedEpisodes?.toSet().orEmpty()
                         },
+                        episodeWatchDates = seasonDoc?.normalizedEpisodeWatchDates().orEmpty(),
                         isExpanded = isExpanded,
                         episodeLoadState = epState,
                         isSavingProgress = isSavingProgress,
@@ -375,20 +418,34 @@ fun TvSeasonEpisodeSection(
                                 }
                             }
                         },
-                        onToggleSeasonWatched = { onToggleSeasonWatched(season) },
+                        onToggleSeasonWatched = {
+                            if (isSeasonWatched || hasEarlierUnwatched) {
+                                onToggleSeasonWatched(season, null)
+                            } else {
+                                openBulkDiaryDialog(BulkDiaryTarget.SingleSeason(season))
+                            }
+                        },
                         onRetryEpisodes = { onRetrySeason(season.seasonNumber) },
                         onToggleEpisode = { epNum -> onToggleEpisodeWatched(season, epNum) },
+                        onEditEpisodeWatchDate = { epNum, existingMillis ->
+                            editingEpisodeTarget = Triple(
+                                season,
+                                epNum,
+                                existingMillis ?: System.currentTimeMillis(),
+                            )
+                        },
                     )
                 }
             }
         }
     }
 
-    if (earlierSeasonsPrompt != null) {
+    if (earlierSeasonsPrompt != null && pendingDiaryTarget == null) {
         AlertDialog(
             onDismissRequest = onDismissEarlierPrompt,
             containerColor = MaterialTheme.colorScheme.surface,
             title = {
+                ConfigureDialogSystemBars()
                 Text(
                     text = "Mark Season 1 to ${earlierSeasonsPrompt.targetSeason.seasonNumber} as watched?",
                     style = MaterialTheme.typography.titleLarge,
@@ -405,7 +462,7 @@ fun TvSeasonEpisodeSection(
             },
             confirmButton = {
                 Button(
-                    onClick = { onConfirmEarlierSeasons(true) },
+                    onClick = { openBulkDiaryDialog(BulkDiaryTarget.EarlierSeasonsChoice(true)) },
                     modifier = Modifier.testTag("earlier_seasons_yes_button"),
                 ) {
                     Text("Yes")
@@ -413,13 +470,233 @@ fun TvSeasonEpisodeSection(
             },
             dismissButton = {
                 TextButton(
-                    onClick = { onConfirmEarlierSeasons(false) },
+                    onClick = { openBulkDiaryDialog(BulkDiaryTarget.EarlierSeasonsChoice(false)) },
                     modifier = Modifier.testTag("earlier_seasons_only_this_button"),
                 ) {
                     Text("Only this season")
                 }
             },
         )
+    }
+
+    val activeBulkTarget = pendingDiaryTarget
+    if (activeBulkTarget != null) {
+        AlertDialog(
+            onDismissRequest = {
+                pendingDiaryTarget = null
+                if (activeBulkTarget is BulkDiaryTarget.EarlierSeasonsChoice) {
+                    onDismissEarlierPrompt()
+                }
+            },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = {
+                ConfigureDialogSystemBars()
+                Text(
+                    text = "Add to Watch Diary?",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Choose whether to log these episodes in your Watch Diary calendar.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    BulkDiaryOptionRow(
+                        label = "Don't add",
+                        subtitle = "Update series progress only",
+                        selected = selectedDiaryChoice == BulkDiaryChoice.DONT_ADD,
+                        onClick = { selectedDiaryChoice = BulkDiaryChoice.DONT_ADD },
+                        testTag = "bulk_diary_dont_add",
+                    )
+                    BulkDiaryOptionRow(
+                        label = "Today",
+                        subtitle = EpisodeWatchDateUtils.formatShortEpochDate(System.currentTimeMillis()),
+                        selected = selectedDiaryChoice == BulkDiaryChoice.TODAY,
+                        onClick = { selectedDiaryChoice = BulkDiaryChoice.TODAY },
+                        testTag = "bulk_diary_today",
+                    )
+                    BulkDiaryOptionRow(
+                        label = "Pick a date",
+                        subtitle = EpisodeWatchDateUtils.formatShortEpochDate(pickedBulkDateMillis),
+                        selected = selectedDiaryChoice == BulkDiaryChoice.PICK_DATE,
+                        onClick = {
+                            selectedDiaryChoice = BulkDiaryChoice.PICK_DATE
+                            showBulkDatePicker = true
+                        },
+                        testTag = "bulk_diary_pick_date",
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val chosenMillis = when (selectedDiaryChoice) {
+                            BulkDiaryChoice.DONT_ADD -> null
+                            BulkDiaryChoice.TODAY -> System.currentTimeMillis()
+                            BulkDiaryChoice.PICK_DATE -> pickedBulkDateMillis
+                        }
+                        pendingDiaryTarget = null
+                        when (activeBulkTarget) {
+                            is BulkDiaryTarget.SingleSeason ->
+                                onToggleSeasonWatched(activeBulkTarget.season, chosenMillis)
+                            is BulkDiaryTarget.EarlierSeasonsChoice ->
+                                onConfirmEarlierSeasons(activeBulkTarget.markAllUpToTarget, chosenMillis)
+                            BulkDiaryTarget.MarkAll ->
+                                onMarkAllSeasonsWatched(chosenMillis)
+                        }
+                    },
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("bulk_diary_confirm_button"),
+                ) {
+                    Text("Confirm")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        pendingDiaryTarget = null
+                        if (activeBulkTarget is BulkDiaryTarget.EarlierSeasonsChoice) {
+                            onDismissEarlierPrompt()
+                        }
+                    },
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("bulk_diary_cancel_button"),
+                ) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+
+    if (showBulkDatePicker) {
+        val datePickerState = rememberDatePickerState(
+            initialSelectedDateMillis = EpisodeWatchDateUtils.localEpochMillisToUtcPickerMillis(pickedBulkDateMillis),
+        )
+        DatePickerDialog(
+            onDismissRequest = { showBulkDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        datePickerState.selectedDateMillis?.let { utcMillis ->
+                            pickedBulkDateMillis = EpisodeWatchDateUtils.utcPickerMillisToLocalEpochMillis(utcMillis)
+                            selectedDiaryChoice = BulkDiaryChoice.PICK_DATE
+                        }
+                        showBulkDatePicker = false
+                    },
+                    modifier = Modifier.height(48.dp),
+                ) {
+                    Text("Done")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showBulkDatePicker = false },
+                    modifier = Modifier.height(48.dp),
+                ) {
+                    Text("Cancel")
+                }
+            },
+        ) {
+            ConfigureDialogSystemBars()
+            DatePicker(state = datePickerState)
+        }
+    }
+
+    val epEditTarget = editingEpisodeTarget
+    if (epEditTarget != null) {
+        val (editSeason, editEpNum, initialLocalMillis) = epEditTarget
+        val datePickerState = rememberDatePickerState(
+            initialSelectedDateMillis = EpisodeWatchDateUtils.localEpochMillisToUtcPickerMillis(initialLocalMillis),
+        )
+        DatePickerDialog(
+            onDismissRequest = { editingEpisodeTarget = null },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        datePickerState.selectedDateMillis?.let { utcMillis ->
+                            val localMillis = EpisodeWatchDateUtils.utcPickerMillisToLocalEpochMillis(utcMillis)
+                            onUpdateEpisodeWatchDate(editSeason, editEpNum, localMillis)
+                        }
+                        editingEpisodeTarget = null
+                    },
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("episode_date_picker_save"),
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { editingEpisodeTarget = null },
+                    modifier = Modifier.height(48.dp),
+                ) {
+                    Text("Cancel")
+                }
+            },
+        ) {
+            ConfigureDialogSystemBars()
+            DatePicker(state = datePickerState)
+        }
+    }
+}
+
+@Composable
+private fun BulkDiaryOptionRow(
+    label: String,
+    subtitle: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    testTag: String,
+) {
+    Surface(
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .testTag(testTag),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            RadioButton(
+                selected = selected,
+                onClick = onClick,
+                modifier = Modifier.minimumInteractiveComponentSize(),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }
 
@@ -454,6 +731,7 @@ private fun SeasonAccordionCard(
     isSeasonWatched: Boolean,
     watchedEpisodesInSeason: Int,
     watchedEpisodeNumbers: Set<Int>,
+    episodeWatchDates: Map<String, List<Long>>,
     isExpanded: Boolean,
     episodeLoadState: SeasonEpisodesLoadState,
     isSavingProgress: Boolean,
@@ -461,6 +739,7 @@ private fun SeasonAccordionCard(
     onToggleSeasonWatched: () -> Unit,
     onRetryEpisodes: () -> Unit,
     onToggleEpisode: (Int) -> Unit,
+    onEditEpisodeWatchDate: (Int, Long?) -> Unit,
 ) {
     val isDisabled = season.isUpcoming
 
@@ -703,6 +982,48 @@ private fun SeasonAccordionCard(
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = if (epDisabled) CineTheme.extraColors.warning else MaterialTheme.colorScheme.onSurfaceVariant,
                                                 )
+                                            }
+                                            if (epWatched && !epDisabled) {
+                                                val epDates = episodeWatchDates[ep.episodeNumber.toString()].orEmpty()
+                                                val latestWatchMillis = epDates.maxOrNull()
+                                                Surface(
+                                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    modifier = Modifier
+                                                        .padding(top = 4.dp)
+                                                        .minimumInteractiveComponentSize()
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .clickable(enabled = !isSavingProgress) {
+                                                            onEditEpisodeWatchDate(ep.episodeNumber, latestWatchMillis)
+                                                        }
+                                                        .testTag("episode_watch_date_${season.seasonNumber}_${ep.episodeNumber}"),
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.CalendarMonth,
+                                                            contentDescription = "Edit watch date for episode ${ep.episodeNumber}",
+                                                            tint = MaterialTheme.colorScheme.primary,
+                                                            modifier = Modifier.size(13.dp),
+                                                        )
+                                                        Text(
+                                                            text = if (latestWatchMillis != null) {
+                                                                val countSuffix = if (epDates.size > 1) " (${epDates.size}×)" else ""
+                                                                "Watched ${EpisodeWatchDateUtils.formatShortEpochDate(latestWatchMillis)}$countSuffix"
+                                                            } else {
+                                                                "Add watch date"
+                                                            },
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.primary,
+                                                            fontWeight = FontWeight.Medium,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                    }
+                                                }
                                             }
                                         }
 

@@ -90,6 +90,10 @@ function validSeasonPayload(uid, overrides = {}) {
     episodeCount: 7,
     watched: true,
     watchedEpisodes: [1, 2, 3, 4, 5, 6, 7],
+    episodeWatchDates: {
+      1: [1733900000000],
+      2: [1734332000000],
+    },
     watchedRuntimeMinutes: 336,
     watchedAt: pastTime,
     updatedAt: pastTime,
@@ -214,6 +218,11 @@ test("Authenticated owner: CRUD on watched (with watchLog), watchlist, custom li
     seasonDoc.update({
       watched: false,
       watchedEpisodes: [1, 2, 3],
+      episodeWatchDates: {
+        1: [1733900000000],
+        2: [1734332000000],
+        3: [1734332500000],
+      },
       watchedRuntimeMinutes: 144,
       watchedAt: null,
       updatedAt: new Date(Date.now() - 1000),

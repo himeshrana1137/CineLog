@@ -1,6 +1,7 @@
 package com.example
 
 import android.graphics.drawable.ColorDrawable
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -14,22 +15,19 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.platform.LocalContext
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.auth.authStateFlow
 import com.example.data.firebase.REAUTH_REQUIRED_MESSAGE
 import com.example.data.repository.ThemePreferencesStore
-import com.example.data.repository.UserSettingsRepository
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.MainCinemaScreen
+import com.example.ui.theme.CineCrimson
 import com.example.ui.theme.CineLightBackground
 import com.example.ui.theme.CineLogTheme
 import com.example.ui.theme.CineObsidian
-import com.example.ui.theme.parseHexColorOrDefault
 import com.example.ui.theme.resolveDarkTheme
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -46,15 +44,9 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         setContent {
-            val context = LocalContext.current
-            val initialHex = remember(context) {
-                UserSettingsRepository(context).loadLocalAccent().hex
-            }
-            var accentHex by remember { mutableStateOf(initialHex) }
             val themeMode by ThemePreferencesStore.themeMode.collectAsStateWithLifecycle()
             var isAuthScreen by remember { mutableStateOf(Firebase.auth.currentUser == null) }
 
-            val accentColor = remember(accentHex) { parseHexColorOrDefault(accentHex) }
             val isAppDark = resolveDarkTheme(themeMode)
             val effectiveBarsDark = isAppDark || isAuthScreen
 
@@ -71,6 +63,10 @@ class MainActivity : ComponentActivity() {
                     statusBarStyle = barStyle,
                     navigationBarStyle = barStyle,
                 )
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    window.isStatusBarContrastEnforced = false
+                    window.isNavigationBarContrastEnforced = false
+                }
                 WindowCompat.getInsetsController(window, window.decorView).apply {
                     isAppearanceLightStatusBars = !effectiveBarsDark
                     isAppearanceLightNavigationBars = !effectiveBarsDark
@@ -82,15 +78,9 @@ class MainActivity : ComponentActivity() {
 
             CineLogTheme(
                 themeMode = themeMode,
-                accentColor = accentColor,
+                accentColor = CineCrimson,
             ) {
                 AppContent(
-                    accentColor = accentColor,
-                    onAccentHexChanged = { newHex ->
-                        if (!newHex.equals(accentHex, ignoreCase = true)) {
-                            accentHex = newHex
-                        }
-                    },
                     onAuthScreenVisibleChanged = { visible ->
                         isAuthScreen = visible
                     },
@@ -102,8 +92,6 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun AppContent(
-    accentColor: Color,
-    onAccentHexChanged: (String) -> Unit,
     onAuthScreenVisibleChanged: (Boolean) -> Unit = {},
     auth: FirebaseAuth = Firebase.auth,
 ) {
@@ -132,7 +120,7 @@ fun AppContent(
     val user = currentUser
     if (user == null) {
         CineLogTheme(
-            accentColor = accentColor,
+            accentColor = CineCrimson,
             forceDark = true,
         ) {
             AuthScreen(
@@ -145,7 +133,6 @@ fun AppContent(
         key(user.uid) {
             MainCinemaScreen(
                 currentUser = user,
-                onAccentHexChanged = onAccentHexChanged,
                 auth = auth,
                 onRequireReAuth = { message ->
                     authNoticeMessage = message.ifBlank { REAUTH_REQUIRED_MESSAGE }

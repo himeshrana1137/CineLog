@@ -88,6 +88,7 @@ data class WatchedSeason(
     val watched: Boolean = false,
     val watchedEpisodes: List<Int> = emptyList(),
     val watchedRuntimeMinutes: Int = 0,
+    val episodeWatchDates: Map<String, List<Long>> = emptyMap(),
     @ServerTimestamp val watchedAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
 ) {
@@ -96,6 +97,9 @@ data class WatchedSeason(
         val uniqueWatchedCount = watchedEpisodes.filter { it > 0 }.distinct().size
         return watched || (resolvedEpCount > 0 && uniqueWatchedCount >= resolvedEpCount)
     }
+
+    fun normalizedEpisodeWatchDates(): Map<String, List<Long>> =
+        EpisodeWatchDateUtils.sanitizeEpisodeWatchDates(episodeWatchDates)
 }
 
 data class TvComputedProgress(

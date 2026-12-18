@@ -444,6 +444,7 @@ class WatchedMovieRepositoryRuleTest : FirestoreEmulatorTestBase() {
                         watched = false,
                         watchedEpisodes = listOf(1),
                         watchedRuntimeMinutes = 47,
+                        episodeWatchDates = mapOf("1" to listOf(1734332000000L)),
                     ),
                 ),
                 progress = initialProgress,
@@ -455,7 +456,9 @@ class WatchedMovieRepositoryRuleTest : FirestoreEmulatorTestBase() {
             tvProgressRepo.observeSeasonsForShow(aliceUid, 1396L).first { it.size == 2 }
         }
         assertTrue(observedSeasons.first { it.seasonNumber == 1 }.watched)
-        assertEquals(listOf(1), observedSeasons.first { it.seasonNumber == 2 }.watchedEpisodes)
+        val season2 = observedSeasons.first { it.seasonNumber == 2 }
+        assertEquals(listOf(1), season2.watchedEpisodes)
+        assertEquals(listOf(1734332000000L), season2.episodeWatchDates["1"])
 
         val fetchedShow = withTimeout(DEFAULT_TIMEOUT_MS) {
             watchedRepo.getWatchedMovie(1396L, MediaType.TV).getOrThrow()
@@ -482,6 +485,21 @@ class WatchedMovieRepositoryRuleTest : FirestoreEmulatorTestBase() {
         }
         assertNotNull("Expected cross-user season read to fail", crossReadEx)
         assertEquals(FirebaseFirestoreException.Code.PERMISSION_DENIED, crossReadEx!!.code)
+
+        var crossWriteEx: FirebaseFirestoreException? = null
+        try {
+            withTimeout(DEFAULT_TIMEOUT_MS) {
+                firestore.collection("users").document(aliceUid)
+                    .collection("watched").document("tv_1396")
+                    .collection("seasons").document("2")
+                    .update("episodeWatchDates", mapOf("1" to listOf(1734332999000L)))
+                    .await()
+            }
+        } catch (e: FirebaseFirestoreException) {
+            crossWriteEx = e
+        }
+        assertNotNull("Expected cross-user season write to fail", crossWriteEx)
+        assertEquals(FirebaseFirestoreException.Code.PERMISSION_DENIED, crossWriteEx!!.code)
 
         // Sign back in as Alice, reset progress, and remove show
         signInTestUser(ALICE_EMAIL)

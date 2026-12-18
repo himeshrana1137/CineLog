@@ -1,14 +1,8 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,25 +11,29 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AutoFixHigh
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.Contrast
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ImportExport
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.NetworkCheck
-import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.SettingsBrightness
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -45,41 +43,24 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material.icons.rounded.Contrast
-import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.LightMode
-import androidx.compose.material.icons.rounded.SettingsBrightness
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.RadioButtonDefaults
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.data.model.AccentPreset
-import com.example.data.repository.LocalAccentPreference
 import com.example.ui.ConnectionCheckUiState
 import com.example.ui.ConnectionTargetStatus
 import com.example.ui.MigrationProgressState
@@ -88,9 +69,7 @@ import com.example.ui.components.formatLastSyncedLabel
 import com.example.ui.theme.CineLogTheme
 import com.example.ui.theme.CineTheme
 import com.example.ui.theme.ThemeMode
-import com.example.ui.theme.parseHexColorOrDefault
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     userName: String,
@@ -98,12 +77,9 @@ fun SettingsScreen(
     userPhotoUrl: String? = null,
     isOnline: Boolean,
     themeMode: ThemeMode = ThemeMode.DARK,
-    accentPreference: LocalAccentPreference,
     itemsMissingMetadataCount: Int,
     migrationState: MigrationProgressState,
     onSelectThemeMode: (ThemeMode) -> Unit = {},
-    onSelectPreset: (AccentPreset) -> Unit,
-    onApplyCustomHex: (String) -> Unit,
     onRunMigration: () -> Unit,
     onOpenImportExport: () -> Unit,
     onClearImageCache: () -> Unit,
@@ -115,20 +91,11 @@ fun SettingsScreen(
     onRunConnectionCheck: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    var customHexInput by remember(accentPreference.hex) {
-        mutableStateOf(accentPreference.hex)
-    }
-
-    LaunchedEffect(accentPreference.hex) {
-        customHexInput = accentPreference.hex
-    }
-
-    val previewColor = parseHexColorOrDefault(customHexInput, MaterialTheme.colorScheme.primary)
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 84.dp + navBarBottom),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp + navBarBottom),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         // 0. Appearance (Theme Mode: System default / Light / Dark)
@@ -137,141 +104,6 @@ fun SettingsScreen(
                 selectedMode = themeMode,
                 onSelectMode = onSelectThemeMode,
             )
-        }
-
-        // 1. Custom Theme Accent Color Picker
-        item {
-            Surface(
-                color = MaterialTheme.colorScheme.surface,
-                shape = MaterialTheme.shapes.large,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("settings_accent_card"),
-            ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Palette,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                        Text(
-                            text = "THEME ACCENT COLOR",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-
-                    Text(
-                        text = "Pick an accent color. Changes apply across the entire app and sync to your account.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-
-                    val presets = listOf(
-                        AccentPreset.RED,
-                        AccentPreset.YELLOW,
-                        AccentPreset.BLUE,
-                        AccentPreset.PURPLE,
-                        AccentPreset.NEON_GREEN,
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        presets.forEach { preset ->
-                            val swatchColor = parseHexColorOrDefault(preset.defaultHex)
-                            val isSelected = accentPreference.preset == preset ||
-                                accentPreference.hex.equals(preset.defaultHex, ignoreCase = true)
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable { onSelectPreset(preset) }
-                                    .padding(4.dp)
-                                    .testTag("accent_preset_${preset.key}"),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(CircleShape)
-                                        .background(swatchColor)
-                                        .border(
-                                            width = if (isSelected) 3.dp else 1.dp,
-                                            color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline,
-                                            shape = CircleShape,
-                                        ),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    if (isSelected) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Check,
-                                            contentDescription = "${preset.label} selected",
-                                            tint = if (swatchColor.luminance() > 0.5f) {
-                                                MaterialTheme.colorScheme.scrim
-                                            } else {
-                                                CineTheme.extraColors.posterOverlayContent
-                                            },
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    }
-                                }
-                                Text(
-                                    text = preset.label.substringAfter(" "),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(previewColor)
-                                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
-                        )
-                        OutlinedTextField(
-                            value = customHexInput,
-                            onValueChange = { if (it.length <= 7) customHexInput = it },
-                            singleLine = true,
-                            label = { Text("Custom Hex (#RRGGBB)") },
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("custom_hex_input"),
-                        )
-                        Button(
-                            onClick = { onApplyCustomHex(customHexInput) },
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("apply_custom_hex_button"),
-                        ) {
-                            Text("Apply")
-                        }
-                    }
-                }
-            }
         }
 
         // 2. Background "Update old data" batch migration
@@ -387,7 +219,7 @@ fun SettingsScreen(
                         )
                     }
                     Text(
-                        text = "Export your watched library, watchlist, and custom lists as CSV or JSON, or import IMDb and Letterboxd CSV exports with TMDB matching.",
+                        text = "Export your watched library as CSV or JSON, or import IMDb and Letterboxd CSV exports with TMDB matching.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -447,7 +279,7 @@ fun SettingsScreen(
                     )
 
                     Text(
-                        text = "Firestore local persistence and viewed poster caching are active so your Watched list, Watchlist, notes, and ratings load without internet.",
+                        text = "Firestore local persistence and viewed poster caching are active so your Watched library, diary, notes, and ratings load without internet.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

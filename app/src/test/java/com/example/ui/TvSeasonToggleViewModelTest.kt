@@ -21,12 +21,10 @@ import com.example.data.remote.TmdbTvDto
 import com.example.data.remote.TmdbTvSearchResponse
 import com.example.data.remote.TmdbVideosResponse
 import com.example.data.remote.TmdbWatchProvidersResponse
-import com.example.data.repository.CustomListRepository
 import com.example.data.repository.TmdbRepository
 import com.example.data.repository.TvProgressRepository
 import com.example.data.repository.UserSettingsRepository
 import com.example.data.repository.WatchedMovieRepository
-import com.example.data.repository.WatchlistRepository
 import com.example.util.NetworkMonitor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -247,8 +245,6 @@ class TvSeasonToggleViewModelTest : FirestoreEmulatorTestBase() {
         )
         val watchedRepo = WatchedMovieRepository(firestore, auth)
         val tvProgressRepo = TvProgressRepository(firestore, auth)
-        val watchlistRepo = WatchlistRepository(firestore, auth)
-        val customListRepo = CustomListRepository(firestore, auth)
         val settingsRepo = UserSettingsRepository(
             db = firestore,
             auth = auth,
@@ -268,8 +264,6 @@ class TvSeasonToggleViewModelTest : FirestoreEmulatorTestBase() {
             tmdbRepository = tmdbRepo,
             watchedRepository = watchedRepo,
             tvProgressRepository = tvProgressRepo,
-            watchlistRepository = watchlistRepo,
-            customListRepository = customListRepo,
             settingsRepository = settingsRepo,
             networkMonitor = networkMonitor,
             currentUserId = uid,

@@ -29,12 +29,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.BookmarkAdded
-import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Badge
@@ -89,15 +87,12 @@ import coil.imageLoader
 import com.example.R
 import com.example.auth.signOutUser
 import com.example.data.firebase.FirestoreProvider
-import com.example.data.repository.CustomListRepository
 import com.example.data.repository.TmdbRepository
 import com.example.data.repository.TvProgressRepository
 import com.example.data.repository.UserSettingsRepository
 import com.example.data.repository.WatchedMovieRepository
-import com.example.data.repository.WatchlistRepository
 import com.example.ui.AppTab
 import com.example.ui.CineLogViewModel
-import com.example.ui.ListsSubTab
 import com.example.ui.WatchedSubTab
 import com.example.ui.components.CineTopNavbar
 import com.example.ui.components.OfflineModeBanner
@@ -129,12 +124,6 @@ private val NAV_TABS = listOf(
         unselectedIcon = Icons.Outlined.BookmarkBorder,
     ),
     NavTabMeta(
-        tab = AppTab.WATCHLIST,
-        labelRes = R.string.tab_lists,
-        selectedIcon = Icons.Rounded.Bookmarks,
-        unselectedIcon = Icons.Outlined.Bookmarks,
-    ),
-    NavTabMeta(
         tab = AppTab.STATS,
         labelRes = R.string.tab_stats,
         selectedIcon = Icons.Rounded.BarChart,
@@ -152,7 +141,6 @@ private val NAV_TABS = listOf(
 @Composable
 fun MainCinemaScreen(
     currentUser: FirebaseUser,
-    onAccentHexChanged: (String) -> Unit,
     auth: FirebaseAuth = Firebase.auth,
     onRequireReAuth: (String) -> Unit = {},
     onExplicitLogout: () -> Unit = {},
@@ -174,8 +162,6 @@ fun MainCinemaScreen(
                     tmdbRepository = TmdbRepository(),
                     watchedRepository = WatchedMovieRepository(db, auth),
                     tvProgressRepository = TvProgressRepository(db, auth),
-                    watchlistRepository = WatchlistRepository(db, auth),
-                    customListRepository = CustomListRepository(db, auth),
                     settingsRepository = UserSettingsRepository(
                         db = db,
                         auth = auth,
@@ -192,7 +178,6 @@ fun MainCinemaScreen(
 
     val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
     val watchedSubTab by viewModel.watchedSubTab.collectAsStateWithLifecycle()
-    val listsSubTab by viewModel.listsSubTab.collectAsStateWithLifecycle()
     val diaryMonthYm by viewModel.diaryMonthYm.collectAsStateWithLifecycle()
     val diarySelectedDate by viewModel.diarySelectedDate.collectAsStateWithLifecycle()
     val watchDiaryByDate by viewModel.watchDiaryByDate.collectAsStateWithLifecycle()
@@ -203,7 +188,6 @@ fun MainCinemaScreen(
     val discoverLanguageChips by viewModel.discoverLanguageChips.collectAsStateWithLifecycle()
     val discoverState by viewModel.discoverState.collectAsStateWithLifecycle()
     val filteredDiscoverMovies by viewModel.filteredDiscoverMovies.collectAsStateWithLifecycle()
-    val forYouRecommendations by viewModel.forYouRecommendations.collectAsStateWithLifecycle()
     val watchedState by viewModel.watchedState.collectAsStateWithLifecycle()
     val watchedMap by viewModel.watchedMap.collectAsStateWithLifecycle()
     val watchedCount by viewModel.watchedCount.collectAsStateWithLifecycle()
@@ -214,14 +198,6 @@ fun MainCinemaScreen(
     val sortOption by viewModel.sortOption.collectAsStateWithLifecycle()
     val filterOption by viewModel.filterOption.collectAsStateWithLifecycle()
     val watchedSearchQuery by viewModel.watchedSearchQuery.collectAsStateWithLifecycle()
-    val watchlistState by viewModel.watchlistState.collectAsStateWithLifecycle()
-    val watchlistMap by viewModel.watchlistMap.collectAsStateWithLifecycle()
-    val watchlistCount by viewModel.watchlistCount.collectAsStateWithLifecycle()
-    val customListsState by viewModel.customListsState.collectAsStateWithLifecycle()
-    val customLists by viewModel.customLists.collectAsStateWithLifecycle()
-    val selectedCustomList by viewModel.selectedCustomList.collectAsStateWithLifecycle()
-    val addToListTarget by viewModel.addToListTarget.collectAsStateWithLifecycle()
-    val surpriseMeState by viewModel.surpriseMeState.collectAsStateWithLifecycle()
     val showImportExportDialog by viewModel.showImportExportDialog.collectAsStateWithLifecycle()
     val importUiState by viewModel.importUiState.collectAsStateWithLifecycle()
     val statsMediaFilter by viewModel.statsMediaFilter.collectAsStateWithLifecycle()
@@ -229,8 +205,6 @@ fun MainCinemaScreen(
     val migrationState by viewModel.migrationState.collectAsStateWithLifecycle()
     val watchProvidersCache by viewModel.watchProvidersCache.collectAsStateWithLifecycle()
     val pendingToggleKeys by viewModel.pendingToggleKeys.collectAsStateWithLifecycle()
-    val pendingWatchlistKeys by viewModel.pendingWatchlistKeys.collectAsStateWithLifecycle()
-    val accentPreference by viewModel.accentPreference.collectAsStateWithLifecycle()
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val movieModal by viewModel.movieModal.collectAsStateWithLifecycle()
     val modalTvSeasons by viewModel.modalTvSeasons.collectAsStateWithLifecycle()
@@ -243,10 +217,6 @@ fun MainCinemaScreen(
     val isSyncingLibrary by viewModel.isSyncingLibrary.collectAsStateWithLifecycle()
     val lastSyncedAtMillis by viewModel.lastSyncedAtMillis.collectAsStateWithLifecycle()
     val connectionCheckState by viewModel.connectionCheckState.collectAsStateWithLifecycle()
-
-    LaunchedEffect(accentPreference.hex) {
-        onAccentHexChanged(accentPreference.hex)
-    }
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -425,11 +395,7 @@ fun MainCinemaScreen(
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 NAV_TABS.forEach { meta ->
-                                    val badgeCount = when (meta.tab) {
-                                        AppTab.WATCHED -> watchedCount
-                                        AppTab.WATCHLIST -> watchlistCount
-                                        else -> 0
-                                    }
+                                    val badgeCount = if (meta.tab == AppTab.WATCHED) watchedCount else 0
                                     val isSelected = selectedTab == meta.tab
                                     Tab(
                                         selected = isSelected,
@@ -498,20 +464,12 @@ fun MainCinemaScreen(
                                 onLanguageSelected = viewModel::onDiscoverLanguageSelected,
                                 discoverState = discoverState,
                                 filteredMovies = filteredDiscoverMovies,
-                                forYouState = forYouRecommendations,
-                                watchlistCount = watchlistCount,
                                 watchedMap = watchedMap,
-                                watchlistMap = watchlistMap,
                                 watchProvidersCache = watchProvidersCache,
                                 pendingToggleKeys = pendingToggleKeys,
-                                pendingWatchlistKeys = pendingWatchlistKeys,
                                 columnsCount = columnsCount,
                                 onMovieClick = viewModel::openMovieDetails,
                                 onToggleWatched = viewModel::toggleWatched,
-                                onToggleWatchlist = viewModel::toggleWatchlist,
-                                onAddToList = viewModel::openAddToListSheet,
-                                onOpenSurpriseMe = viewModel::openSurpriseMe,
-                                onRefreshRecommendations = viewModel::refreshRecommendations,
                                 onRetry = viewModel::retryDiscover,
                             )
                         }
@@ -548,15 +506,19 @@ fun MainCinemaScreen(
                                         title = watched.title,
                                     )
                                 },
+                                onLogEpisodeRewatch = { tvId, seasonNum, episodeNum ->
+                                    viewModel.logEpisodeRewatch(
+                                        tvId = tvId,
+                                        seasonNumber = seasonNum,
+                                        episodeNumber = episodeNum,
+                                    )
+                                },
                                 onQuickReact = { watched, reactionKey ->
                                     viewModel.quickReact(
                                         movieId = watched.movieId,
                                         mediaType = watched.resolvedMediaType,
                                         reactionKey = reactionKey,
                                     )
-                                },
-                                onAddToList = { watched ->
-                                    viewModel.openAddToListSheet(watched.toSummary())
                                 },
                                 onShareCardClick = viewModel::openSocialCard,
                                 onRemoveClick = { watched ->
@@ -570,59 +532,6 @@ fun MainCinemaScreen(
                                 isSyncing = isSyncingLibrary,
                                 onSyncNow = viewModel::syncNow,
                             )
-                        }
-
-                        AppTab.WATCHLIST -> {
-                            when (listsSubTab) {
-                                ListsSubTab.WATCHLIST -> {
-                                    WatchlistScreen(
-                                        watchlistState = watchlistState,
-                                        listsSubTab = listsSubTab,
-                                        watchlistCount = watchlistCount,
-                                        customListsCount = customLists.size,
-                                        onSelectListsSubTab = viewModel::selectListsSubTab,
-                                        pendingToggleKeys = pendingToggleKeys,
-                                        columnsCount = columnsCount,
-                                        onItemClick = viewModel::openWatchlistDetails,
-                                        onMoveToWatched = viewModel::moveWatchlistToWatched,
-                                        onAddToList = { item ->
-                                            viewModel.openAddToListSheet(item.toSummary())
-                                        },
-                                        onSurpriseMeClick = viewModel::openSurpriseMe,
-                                        onRemoveClick = viewModel::removeFromWatchlist,
-                                        onExploreClick = { viewModel.selectTab(AppTab.DISCOVER) },
-                                        isSyncing = isSyncingLibrary,
-                                        onSyncNow = viewModel::syncNow,
-                                    )
-                                }
-
-                                ListsSubTab.CUSTOM_LISTS -> {
-                                    CustomListsTabContent(
-                                        customListsState = customListsState,
-                                        listsSubTab = listsSubTab,
-                                        watchlistCount = watchlistCount,
-                                        customListsCount = customLists.size,
-                                        onSelectListsSubTab = viewModel::selectListsSubTab,
-                                        columnsCount = columnsCount,
-                                        onCreateList = { name, desc ->
-                                            viewModel.createCustomList(name = name, description = desc)
-                                        },
-                                        onRenameList = { list, newName, newDesc ->
-                                            viewModel.renameCustomList(
-                                                listId = list.id,
-                                                newName = newName,
-                                                newDescription = newDesc,
-                                            )
-                                        },
-                                        onDeleteList = viewModel::deleteCustomList,
-                                        onOpenListDetails = { list ->
-                                            viewModel.openCustomListDetails(list.id)
-                                        },
-                                        isSyncing = isSyncingLibrary,
-                                        onSyncNow = viewModel::syncNow,
-                                    )
-                                }
-                            }
                         }
 
                         AppTab.STATS -> {
@@ -648,12 +557,9 @@ fun MainCinemaScreen(
                                 userPhotoUrl = photoUrl,
                                 isOnline = isOnline,
                                 themeMode = themeMode,
-                                accentPreference = accentPreference,
                                 itemsMissingMetadataCount = statsSummary.itemsMissingMetadataCount,
                                 migrationState = migrationState,
                                 onSelectThemeMode = viewModel::setThemeMode,
-                                onSelectPreset = viewModel::selectAccentPreset,
-                                onApplyCustomHex = viewModel::saveCustomAccentHex,
                                 onRunMigration = viewModel::runOldDataMigration,
                                 onOpenImportExport = viewModel::openImportExportDialog,
                                 onClearImageCache = {
@@ -688,7 +594,6 @@ fun MainCinemaScreen(
                 CineCompactBottomBar(
                     selectedTab = selectedTab,
                     watchedCount = watchedCount,
-                    watchlistCount = watchlistCount,
                     onSelectTab = onTabSelectedFromNav,
                 )
             }
@@ -705,13 +610,9 @@ fun MainCinemaScreen(
             earlierSeasonsPrompt = earlierSeasonsPrompt,
             snackbarMessages = viewModel.snackbarMessages,
             snackbarEvents = viewModel.snackbarEvents,
-            isInWatchlist = watchlistMap.containsKey(modal.uniqueKey),
             isTogglingWatched = pendingToggleKeys.contains(modal.uniqueKey),
-            isTogglingWatchlist = pendingWatchlistKeys.contains(modal.uniqueKey),
             onDismiss = viewModel::dismissMovieDetails,
             onToggleWatched = { viewModel.toggleWatched(modal.summary) },
-            onToggleWatchlist = { viewModel.toggleWatchlist(modal.summary) },
-            onAddToList = { viewModel.openAddToListSheet(modal.summary) },
             onLogRewatch = { watched ->
                 viewModel.logRewatch(
                     movieId = watched.movieId,
@@ -736,19 +637,24 @@ fun MainCinemaScreen(
             onRetrySeason = { seasonNum ->
                 viewModel.loadSeasonEpisodes(modal.movieId, seasonNum, forceRetry = true)
             },
-            onToggleSeasonWatched = { season ->
-                viewModel.onToggleSeasonWatched(modal.movieId, season)
+            onToggleSeasonWatched = { season, diaryDateMillis ->
+                viewModel.onToggleSeasonWatched(modal.movieId, season, diaryDateMillis)
             },
             onToggleEpisodeWatched = { season, epNum ->
                 viewModel.toggleEpisodeWatched(modal.movieId, season, epNum)
             },
-            onMarkAllSeasonsWatched = {
-                viewModel.markAllSeasonsWatched(modal.movieId)
+            onUpdateEpisodeWatchDate = { season, epNum, watchDateMillis ->
+                viewModel.updateEpisodeWatchDate(modal.movieId, season, epNum, watchDateMillis)
+            },
+            onMarkAllSeasonsWatched = { diaryDateMillis ->
+                viewModel.markAllSeasonsWatched(modal.movieId, diaryDateMillis)
             },
             onResetTvProgress = {
                 viewModel.resetTvProgress(modal.movieId)
             },
-            onConfirmEarlierSeasons = viewModel::confirmMarkEarlierSeasons,
+            onConfirmEarlierSeasons = { markAllUpToTarget, diaryDateMillis ->
+                viewModel.confirmMarkEarlierSeasons(markAllUpToTarget, diaryDateMillis)
+            },
             onDismissEarlierPrompt = viewModel::dismissEarlierSeasonsPrompt,
             onSaveReview = { rating, note, watchedSeason, reaction ->
                 viewModel.saveReview(
@@ -763,49 +669,10 @@ fun MainCinemaScreen(
         )
     }
 
-    addToListTarget?.let { target ->
-        AddToListSheet(
-            target = target,
-            lists = customLists,
-            onToggleMovieInList = viewModel::toggleMovieInList,
-            onCreateListAndAdd = { listName, movie ->
-                viewModel.createCustomList(name = listName, initialMovie = movie)
-            },
-            onDismiss = viewModel::dismissAddToListSheet,
-        )
-    }
-
-    selectedCustomList?.let { list ->
-        CustomListDetailsSheet(
-            list = list,
-            onMovieClick = viewModel::openMovieDetails,
-            onRemoveItem = { parent, entry ->
-                viewModel.removeMovieFromList(
-                    list = parent,
-                    movieId = entry.movieId,
-                    mediaType = entry.resolvedMediaType,
-                    title = entry.title,
-                )
-            },
-            onDismiss = viewModel::dismissCustomListDetails,
-        )
-    }
-
-    SurpriseMeDialog(
-        state = surpriseMeState,
-        watchlistItems = watchlistMap.values.toList(),
-        onPickAgain = viewModel::pickSurpriseMovie,
-        onOpenDetails = viewModel::openWatchlistDetails,
-        onMarkWatched = viewModel::moveWatchlistToWatched,
-        onDismiss = viewModel::dismissSurpriseMe,
-    )
-
     ImportExportDialog(
         isOpen = showImportExportDialog,
         importUiState = importUiState,
         watchedCount = watchedCount,
-        watchlistCount = watchlistCount,
-        customListsCount = customLists.size,
         buildExportCsv = viewModel::buildExportCsv,
         buildExportJson = viewModel::buildExportJson,
         onStartImportCsv = viewModel::parseAndMatchImportCsv,
@@ -849,7 +716,6 @@ fun MainCinemaScreen(
 private fun CineCompactBottomBar(
     selectedTab: AppTab,
     watchedCount: Int,
-    watchlistCount: Int,
     onSelectTab: (AppTab) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -877,11 +743,7 @@ private fun CineCompactBottomBar(
             ) {
                 NAV_TABS.forEach { meta ->
                     val isSelected = selectedTab == meta.tab
-                    val badgeCount = when (meta.tab) {
-                        AppTab.WATCHED -> watchedCount
-                        AppTab.WATCHLIST -> watchlistCount
-                        else -> 0
-                    }
+                    val badgeCount = if (meta.tab == AppTab.WATCHED) watchedCount else 0
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier

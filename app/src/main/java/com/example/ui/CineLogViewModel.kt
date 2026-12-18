@@ -7,9 +7,8 @@ import com.example.data.firebase.FirestoreSnapshotState
 import com.example.data.firebase.REAUTH_REQUIRED_MESSAGE
 import com.example.data.firebase.formatTechnicalFirestoreError
 import com.example.data.firebase.isAuthSessionInvalidError
-import com.example.data.model.AccentPreset
 import com.example.data.model.CineStatsSummary
-import com.example.data.model.CustomList
+import com.example.data.model.EpisodeWatchDateUtils
 import com.example.data.model.LanguageChipCount
 import com.example.data.model.MediaType
 import com.example.data.model.MovieDetails
@@ -24,14 +23,13 @@ import com.example.data.model.TvProgressCalculator
 import com.example.data.model.TvSeasonDetail
 import com.example.data.model.TvSeasonSummary
 import com.example.data.model.TvWatchStatus
+import com.example.data.model.WatchDiaryBuilder
+import com.example.data.model.WatchDiaryEntry
 import com.example.data.model.WatchProvidersRegion
 import com.example.data.model.WatchedMovie
 import com.example.data.model.WatchedSeason
-import com.example.data.model.WatchlistItem
 import com.example.data.model.todayIsoDate
 import com.example.data.repository.BatchWatchedImportItem
-import com.example.data.repository.CustomListRepository
-import com.example.data.repository.LocalAccentPreference
 import com.example.data.repository.SeasonBatchWrite
 import com.example.data.repository.TmdbApiKeyMissingException
 import com.example.data.repository.TmdbHttpStatusException
@@ -39,7 +37,6 @@ import com.example.data.repository.TmdbRepository
 import com.example.data.repository.TvProgressRepository
 import com.example.data.repository.UserSettingsRepository
 import com.example.data.repository.WatchedMovieRepository
-import com.example.data.repository.WatchlistRepository
 import com.example.ui.theme.ThemeMode
 import retrofit2.HttpException
 import com.example.util.ImportCandidateRow
@@ -84,12 +81,12 @@ import java.net.SocketTimeoutException
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
 enum class AppTab {
     DISCOVER,
     WATCHED,
-    WATCHLIST,
     STATS,
     SETTINGS,
 }
@@ -97,11 +94,6 @@ enum class AppTab {
 enum class WatchedSubTab(val label: String) {
     LIST("Watched List"),
     DIARY("Watch Diary"),
-}
-
-enum class ListsSubTab(val label: String) {
-    WATCHLIST("Watchlist"),
-    CUSTOM_LISTS("Custom Lists"),
 }
 
 enum class DiscoverMediaFilter(val label: String) {
@@ -187,28 +179,6 @@ sealed interface WatchedUiState {
     data class Error(val message: String) : WatchedUiState
 }
 
-sealed interface WatchlistUiState {
-    data object Loading : WatchlistUiState
-    data class Success(val items: List<WatchlistItem>) : WatchlistUiState
-    data class Error(val message: String) : WatchlistUiState
-}
-
-sealed interface CustomListsUiState {
-    data object Loading : CustomListsUiState
-    data class Success(val lists: List<CustomList>) : CustomListsUiState
-    data class Error(val message: String) : CustomListsUiState
-}
-
-sealed interface RecommendationsUiState {
-    data object Idle : RecommendationsUiState
-    data object Loading : RecommendationsUiState
-    data class Success(
-        val items: List<MovieSummary>,
-        val seedTitles: List<String>,
-    ) : RecommendationsUiState
-    data class Error(val message: String) : RecommendationsUiState
-}
-
 sealed interface ImportUiState {
     data object Idle : ImportUiState
     data class Matching(
@@ -222,15 +192,6 @@ sealed interface ImportUiState {
         val isSaving: Boolean = false,
     ) : ImportUiState
 }
-
-data class SurpriseMeState(
-    val isOpen: Boolean = false,
-    val languageFilter: String = "all",
-    val genreFilter: String = "all",
-    val maxRuntime: Int = 0,
-    val matchingCount: Int = 0,
-    val pickedItem: WatchlistItem? = null,
-)
 
 data class MovieModalState(
     val uniqueKey: String,
@@ -257,8 +218,6 @@ class CineLogViewModel(
     private val tmdbRepository: TmdbRepository,
     private val watchedRepository: WatchedMovieRepository,
     private val tvProgressRepository: TvProgressRepository,
-    private val watchlistRepository: WatchlistRepository,
-    private val customListRepository: CustomListRepository,
     private val settingsRepository: UserSettingsRepository,
     private val networkMonitor: NetworkMonitor,
     private val currentUserId: String,
@@ -292,9 +251,6 @@ class CineLogViewModel(
 
     private val _watchedSubTab = MutableStateFlow(WatchedSubTab.LIST)
     val watchedSubTab: StateFlow<WatchedSubTab> = _watchedSubTab.asStateFlow()
-
-    private val _listsSubTab = MutableStateFlow(ListsSubTab.WATCHLIST)
-    val listsSubTab: StateFlow<ListsSubTab> = _listsSubTab.asStateFlow()
 
     private val _diaryMonthYm = MutableStateFlow(todayIsoDate().take(7))
     val diaryMonthYm: StateFlow<String> = _diaryMonthYm.asStateFlow()
@@ -333,9 +289,6 @@ class CineLogViewModel(
     private val _pendingToggleKeys = MutableStateFlow<Set<String>>(emptySet())
     val pendingToggleKeys: StateFlow<Set<String>> = _pendingToggleKeys.asStateFlow()
 
-    private val _pendingWatchlistKeys = MutableStateFlow<Set<String>>(emptySet())
-    val pendingWatchlistKeys: StateFlow<Set<String>> = _pendingWatchlistKeys.asStateFlow()
-
     private val _movieModal = MutableStateFlow<MovieModalState?>(null)
     val movieModal: StateFlow<MovieModalState?> = _movieModal.asStateFlow()
 
@@ -348,23 +301,11 @@ class CineLogViewModel(
     private val _selectedPersonStat = MutableStateFlow<Pair<String, PersonStat>?>(null)
     val selectedPersonStat: StateFlow<Pair<String, PersonStat>?> = _selectedPersonStat.asStateFlow()
 
-    private val _addToListTarget = MutableStateFlow<MovieSummary?>(null)
-    val addToListTarget: StateFlow<MovieSummary?> = _addToListTarget.asStateFlow()
-
-    private val _selectedCustomListId = MutableStateFlow<String?>(null)
-
-    private val _surpriseMeState = MutableStateFlow(SurpriseMeState())
-    val surpriseMeState: StateFlow<SurpriseMeState> = _surpriseMeState.asStateFlow()
-
     private val _showImportExportDialog = MutableStateFlow(false)
     val showImportExportDialog: StateFlow<Boolean> = _showImportExportDialog.asStateFlow()
 
     private val _importUiState = MutableStateFlow<ImportUiState>(ImportUiState.Idle)
     val importUiState: StateFlow<ImportUiState> = _importUiState.asStateFlow()
-
-    private val _recommendationsState = MutableStateFlow<RecommendationsUiState>(RecommendationsUiState.Idle)
-    val recommendationsState: StateFlow<RecommendationsUiState> = _recommendationsState.asStateFlow()
-    private var lastRecommendationSeedKey: String = ""
 
     private val _migrationState = MutableStateFlow(MigrationProgressState())
     val migrationState: StateFlow<MigrationProgressState> = _migrationState.asStateFlow()
@@ -372,9 +313,6 @@ class CineLogViewModel(
     private val _watchProvidersCache = MutableStateFlow<Map<String, WatchProvidersRegion>>(emptyMap())
     val watchProvidersCache: StateFlow<Map<String, WatchProvidersRegion>> = _watchProvidersCache.asStateFlow()
     private val attemptedProviderKeys = mutableSetOf<String>()
-
-    private val _accentPreference = MutableStateFlow(settingsRepository.loadLocalAccent())
-    val accentPreference: StateFlow<LocalAccentPreference> = _accentPreference.asStateFlow()
 
     val themeMode: StateFlow<ThemeMode> = settingsRepository.themeMode
 
@@ -392,6 +330,7 @@ class CineLogViewModel(
 
     private val _optimisticTvOverrides =
         MutableStateFlow<Map<Long, Map<Int, WatchedSeason?>>>(emptyMap())
+    private val prefetchedEpisodeSeasonKeys = ConcurrentHashMap.newKeySet<String>()
 
     private val _statsMediaFilter = MutableStateFlow(StatsMediaFilter.ALL)
     val statsMediaFilter: StateFlow<StatsMediaFilter> = _statsMediaFilter.asStateFlow()
@@ -414,24 +353,14 @@ class CineLogViewModel(
 
     // Per-stream retry trackers & server-verification failure overrides (prevents endless loops)
     private val watchedRetryTracker = StreamRetryTracker()
-    private val watchlistRetryTracker = StreamRetryTracker()
-    private val customListsRetryTracker = StreamRetryTracker()
     private val seasonsRetryTracker = StreamRetryTracker()
     private val settingsRetryTracker = StreamRetryTracker()
 
     private val _watchedRetryFailure = MutableStateFlow<Pair<Int, String>?>(null)
-    private val _watchlistRetryFailure = MutableStateFlow<Pair<Int, String>?>(null)
-    private val _customListsRetryFailure = MutableStateFlow<Pair<Int, String>?>(null)
 
-    // Last known good cached lists in memory so offline mode always shows cached data instead of an error screen
+    // Last known good cached list in memory so offline mode always shows cached data instead of an error screen
     @Volatile
     private var lastCachedWatched: List<WatchedMovie>? = null
-
-    @Volatile
-    private var lastCachedWatchlist: List<WatchlistItem>? = null
-
-    @Volatile
-    private var lastCachedCustomLists: List<CustomList>? = null
 
     private data class CachedDiscoverResponse(
         val movies: List<MovieSummary>,
@@ -585,8 +514,6 @@ class CineLogViewModel(
         // Mark auto-retry as used so a manual retry won't silently cascade into a second automatic retry
         listOf(
             watchedRetryTracker,
-            watchlistRetryTracker,
-            customListsRetryTracker,
             seasonsRetryTracker,
             settingsRetryTracker,
         ).forEach { tracker ->
@@ -594,8 +521,6 @@ class CineLogViewModel(
             tracker.inFlightRetry = true
         }
         _watchedRetryFailure.value = null
-        _watchlistRetryFailure.value = null
-        _customListsRetryFailure.value = null
 
         beginSyncOperation()
         viewModelScope.launch {
@@ -617,21 +542,15 @@ class CineLogViewModel(
                     }
                     val techError = formatTechnicalFirestoreError(e, "Failed to refresh authentication token.")
                     _watchedRetryFailure.value = watchedRepository.retryTrigger.value to techError
-                    _watchlistRetryFailure.value = watchlistRepository.retryTrigger.value to techError
-                    _customListsRetryFailure.value = customListRepository.retryTrigger.value to techError
                     return@launch
                 }
 
                 // Step 2: Re-attach all Firestore snapshot listeners via repository retry triggers
                 watchedRepository.triggerRetry()
                 val watchedRetryGen = watchedRepository.retryTrigger.value
-                watchlistRepository.triggerRetry()
-                val watchlistRetryGen = watchlistRepository.retryTrigger.value
-                customListRepository.triggerRetry()
-                val listsRetryGen = customListRepository.retryTrigger.value
                 settingsRepository.triggerRetry()
                 val activeTvId = _movieModal.value?.takeIf { it.mediaType == MediaType.TV }?.movieId
-                if (activeTvId != null) {
+                if (activeTvId != null || watchedMap.value.values.any { it.isTv }) {
                     tvProgressRepository.triggerRetry()
                 }
 
@@ -639,16 +558,12 @@ class CineLogViewModel(
                 val uid = user.uid
                 val results = coroutineScope {
                     val watchedDeferred = async { watchedRepository.verifyServerAccess(uid) }
-                    val watchlistDeferred = async { watchlistRepository.verifyServerAccess(uid) }
-                    val listsDeferred = async { customListRepository.verifyServerAccess(uid) }
                     val settingsDeferred = async { settingsRepository.verifyServerAccess(uid) }
                     val seasonsDeferred = activeTvId?.let { tvId ->
                         async { tvProgressRepository.verifyServerAccess(uid, tvId) }
                     }
                     listOfNotNull(
                         "watched" to watchedDeferred.await(),
-                        "watchlist" to watchlistDeferred.await(),
-                        "lists" to listsDeferred.await(),
                         "settings" to settingsDeferred.await(),
                         seasonsDeferred?.let { "seasons" to it.await() },
                     )
@@ -669,10 +584,8 @@ class CineLogViewModel(
                                 authLost = true
                             } else if (isOnline.value) {
                                 val techError = formatTechnicalFirestoreError(error, "Unable to sync $streamName.")
-                                when (streamName) {
-                                    "watched" -> _watchedRetryFailure.value = watchedRetryGen to techError
-                                    "watchlist" -> _watchlistRetryFailure.value = watchlistRetryGen to techError
-                                    "lists" -> _customListsRetryFailure.value = listsRetryGen to techError
+                                if (streamName == "watched") {
+                                    _watchedRetryFailure.value = watchedRetryGen to techError
                                 }
                             }
                         },
@@ -691,8 +604,6 @@ class CineLogViewModel(
             } finally {
                 listOf(
                     watchedRetryTracker,
-                    watchlistRetryTracker,
-                    customListsRetryTracker,
                     seasonsRetryTracker,
                     settingsRetryTracker,
                 ).forEach { it.inFlightRetry = false }
@@ -718,46 +629,6 @@ class CineLogViewModel(
                 watchedRepository.retryTrigger.value
             },
             verifyServerAccess = { uid -> watchedRepository.verifyServerAccess(uid) },
-        )
-    }
-
-    fun retryWatchlistSync() {
-        if (!isOnline.value) {
-            emitSnackbar("Offline — showing cached data.")
-            return
-        }
-        watchlistRetryTracker.autoRetryUsedForSession = true
-        _watchlistRetryFailure.value = null
-        launchSingleStreamRetry(
-            streamName = "watchlist",
-            tracker = watchlistRetryTracker,
-            currentRetryCount = watchlistRepository.retryTrigger.value,
-            retryFailureState = _watchlistRetryFailure,
-            reattachListener = {
-                watchlistRepository.triggerRetry()
-                watchlistRepository.retryTrigger.value
-            },
-            verifyServerAccess = { uid -> watchlistRepository.verifyServerAccess(uid) },
-        )
-    }
-
-    fun retryCustomListsSync() {
-        if (!isOnline.value) {
-            emitSnackbar("Offline — showing cached data.")
-            return
-        }
-        customListsRetryTracker.autoRetryUsedForSession = true
-        _customListsRetryFailure.value = null
-        launchSingleStreamRetry(
-            streamName = "lists",
-            tracker = customListsRetryTracker,
-            currentRetryCount = customListRepository.retryTrigger.value,
-            retryFailureState = _customListsRetryFailure,
-            reattachListener = {
-                customListRepository.triggerRetry()
-                customListRepository.retryTrigger.value
-            },
-            verifyServerAccess = { uid -> customListRepository.verifyServerAccess(uid) },
         )
     }
 
@@ -838,11 +709,6 @@ class CineLogViewModel(
                             }
                             val remote = state.value
                             if (remote != null) {
-                                val preset = AccentPreset.fromKey(remote.accentPreset)
-                                val hex = UserSettingsRepository.normalizeHexColor(remote.accentHex) ?: preset.defaultHex
-                                val pref = LocalAccentPreference(preset = preset, hex = hex)
-                                _accentPreference.value = pref
-                                settingsRepository.saveLocalAccent(preset, hex)
                                 _tvMigrationCompleted.value = remote.tvMigrationCompleted
                             } else if (_tvMigrationCompleted.value == null) {
                                 _tvMigrationCompleted.value = false
@@ -1231,278 +1097,101 @@ class CineLogViewModel(
         initialValue = emptyList(),
     )
 
-    // Watch Diary index: yyyy-MM-dd -> List<WatchedMovie>
-    val watchDiaryByDate: StateFlow<Map<String, List<WatchedMovie>>> = watchedState
-        .map { state ->
-            val movies = (state as? WatchedUiState.Success)?.movies.orEmpty()
-            val map = linkedMapOf<String, MutableList<WatchedMovie>>()
-            movies.forEach { item ->
-                item.resolvedWatchDates.distinct().forEach { date ->
-                    map.getOrPut(date) { mutableListOf() }.add(item)
-                }
-            }
-            map
-        }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-            initialValue = emptyMap(),
-        )
-
-    // Real-time auth-gated Firestore Watchlist with single auto-retry and offline cached fallback
-    val watchlistState: StateFlow<WatchlistUiState> = combine(
-        watchlistRepository.observeWatchlistForAuthUser(),
-        _watchlistRetryFailure,
-        isOnline,
-    ) { snapshotState, retryFailure, online ->
-        when (snapshotState) {
-            is FirestoreSnapshotState.Unauthenticated -> {
-                watchlistRetryTracker.resetForUid(null)
-                _watchlistRetryFailure.value = null
-                WatchlistUiState.Loading
-            }
-            is FirestoreSnapshotState.Loading -> {
-                if (watchlistRetryTracker.activeUid != snapshotState.uid) {
-                    watchlistRetryTracker.resetForUid(snapshotState.uid)
-                    _watchlistRetryFailure.value = null
-                }
-                val failureForGen = retryFailure?.takeIf { it.first == snapshotState.retryCount }
-                if (failureForGen != null && online) {
-                    WatchlistUiState.Error(failureForGen.second)
-                } else if (!online && lastCachedWatchlist != null) {
-                    WatchlistUiState.Success(lastCachedWatchlist.orEmpty())
-                } else {
-                    WatchlistUiState.Loading
-                }
-            }
-            is FirestoreSnapshotState.Data -> {
-                if (watchlistRetryTracker.activeUid != snapshotState.uid) {
-                    watchlistRetryTracker.resetForUid(snapshotState.uid)
-                }
-                val sorted = snapshotState.value.sortedByDescending { it.addedAt ?: Timestamp(0, 0) }
-                lastCachedWatchlist = sorted
-                if (!snapshotState.isFromCache) {
-                    watchlistRetryTracker.autoRetryUsedForSession = false
-                    _watchlistRetryFailure.value = null
-                    markSyncSucceeded()
-                }
-                val failureForGen = retryFailure?.takeIf { it.first == snapshotState.retryCount }
-                if (online && snapshotState.isFromCache && failureForGen != null) {
-                    WatchlistUiState.Error(failureForGen.second)
-                } else {
-                    WatchlistUiState.Success(sorted)
-                }
-            }
-            is FirestoreSnapshotState.Error -> {
-                if (!online) {
-                    WatchlistUiState.Success(lastCachedWatchlist.orEmpty())
-                } else if (auth.currentUser == null) {
-                    emitReAuthRequired("watchlist listener error with null FirebaseUser")
-                    WatchlistUiState.Error(REAUTH_REQUIRED_MESSAGE)
-                } else {
-                    val failureForGen = retryFailure?.takeIf { it.first == snapshotState.retryCount }
-                    if (failureForGen != null) {
-                        WatchlistUiState.Error(failureForGen.second)
-                    } else if (
-                        !watchlistRetryTracker.autoRetryUsedForSession &&
-                        !watchlistRetryTracker.inFlightRetry &&
-                        watchlistRetryTracker.lastHandledErrorRetryCount != snapshotState.retryCount
-                    ) {
-                        watchlistRetryTracker.autoRetryUsedForSession = true
-                        watchlistRetryTracker.lastHandledErrorRetryCount = snapshotState.retryCount
-                        launchSingleStreamRetry(
-                            streamName = "watchlist",
-                            tracker = watchlistRetryTracker,
-                            currentRetryCount = snapshotState.retryCount,
-                            retryFailureState = _watchlistRetryFailure,
-                            reattachListener = {
-                                watchlistRepository.triggerRetry()
-                                watchlistRepository.retryTrigger.value
-                            },
-                            verifyServerAccess = { uid -> watchlistRepository.verifyServerAccess(uid) },
-                        )
-                        WatchlistUiState.Loading
-                    } else if (watchlistRetryTracker.inFlightRetry) {
-                        WatchlistUiState.Loading
-                    } else {
-                        val techMsg = formatTechnicalFirestoreError(
-                            snapshotState.error,
-                            "Failed to sync watchlist.",
-                        )
-                        WatchlistUiState.Error(techMsg)
-                    }
-                }
-            }
-        }
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-        initialValue = WatchlistUiState.Loading,
-    )
-
-    val watchlistMap: StateFlow<Map<String, WatchlistItem>> = watchlistState
+    // Real-time auth-gated seasons across all watched TV shows (for Watch Diary + Stats)
+    private val watchedTvShowIdsFlow: Flow<List<Long>> = watchedState
         .map { state ->
             when (state) {
-                is WatchlistUiState.Success -> state.items.associateBy { it.uniqueKey }
-                else -> emptyMap()
-            }
-        }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-            initialValue = emptyMap(),
-        )
-
-    val watchlistCount: StateFlow<Int> = watchlistMap
-        .map { it.size }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-            initialValue = 0,
-        )
-
-    // Real-time auth-gated Firestore Custom Lists with single auto-retry and offline cached fallback
-    val customListsState: StateFlow<CustomListsUiState> = combine(
-        customListRepository.observeListsForAuthUser(),
-        _customListsRetryFailure,
-        isOnline,
-    ) { snapshotState, retryFailure, online ->
-        when (snapshotState) {
-            is FirestoreSnapshotState.Unauthenticated -> {
-                customListsRetryTracker.resetForUid(null)
-                _customListsRetryFailure.value = null
-                CustomListsUiState.Loading
-            }
-            is FirestoreSnapshotState.Loading -> {
-                if (customListsRetryTracker.activeUid != snapshotState.uid) {
-                    customListsRetryTracker.resetForUid(snapshotState.uid)
-                    _customListsRetryFailure.value = null
-                }
-                val failureForGen = retryFailure?.takeIf { it.first == snapshotState.retryCount }
-                if (failureForGen != null && online) {
-                    CustomListsUiState.Error(failureForGen.second)
-                } else if (!online && lastCachedCustomLists != null) {
-                    CustomListsUiState.Success(lastCachedCustomLists.orEmpty())
-                } else {
-                    CustomListsUiState.Loading
-                }
-            }
-            is FirestoreSnapshotState.Data -> {
-                if (customListsRetryTracker.activeUid != snapshotState.uid) {
-                    customListsRetryTracker.resetForUid(snapshotState.uid)
-                }
-                val sorted = snapshotState.value.sortedByDescending {
-                    it.updatedAt ?: it.createdAt ?: Timestamp(0, 0)
-                }
-                lastCachedCustomLists = sorted
-                if (!snapshotState.isFromCache) {
-                    customListsRetryTracker.autoRetryUsedForSession = false
-                    _customListsRetryFailure.value = null
-                    markSyncSucceeded()
-                }
-                val failureForGen = retryFailure?.takeIf { it.first == snapshotState.retryCount }
-                if (online && snapshotState.isFromCache && failureForGen != null) {
-                    CustomListsUiState.Error(failureForGen.second)
-                } else {
-                    CustomListsUiState.Success(sorted)
-                }
-            }
-            is FirestoreSnapshotState.Error -> {
-                if (!online) {
-                    CustomListsUiState.Success(lastCachedCustomLists.orEmpty())
-                } else if (auth.currentUser == null) {
-                    emitReAuthRequired("lists listener error with null FirebaseUser")
-                    CustomListsUiState.Error(REAUTH_REQUIRED_MESSAGE)
-                } else {
-                    val failureForGen = retryFailure?.takeIf { it.first == snapshotState.retryCount }
-                    if (failureForGen != null) {
-                        CustomListsUiState.Error(failureForGen.second)
-                    } else if (
-                        !customListsRetryTracker.autoRetryUsedForSession &&
-                        !customListsRetryTracker.inFlightRetry &&
-                        customListsRetryTracker.lastHandledErrorRetryCount != snapshotState.retryCount
-                    ) {
-                        customListsRetryTracker.autoRetryUsedForSession = true
-                        customListsRetryTracker.lastHandledErrorRetryCount = snapshotState.retryCount
-                        launchSingleStreamRetry(
-                            streamName = "lists",
-                            tracker = customListsRetryTracker,
-                            currentRetryCount = snapshotState.retryCount,
-                            retryFailureState = _customListsRetryFailure,
-                            reattachListener = {
-                                customListRepository.triggerRetry()
-                                customListRepository.retryTrigger.value
-                            },
-                            verifyServerAccess = { uid -> customListRepository.verifyServerAccess(uid) },
-                        )
-                        CustomListsUiState.Loading
-                    } else if (customListsRetryTracker.inFlightRetry) {
-                        CustomListsUiState.Loading
-                    } else {
-                        val techMsg = formatTechnicalFirestoreError(
-                            snapshotState.error,
-                            "Failed to sync custom lists.",
-                        )
-                        CustomListsUiState.Error(techMsg)
-                    }
-                }
-            }
-        }
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-        initialValue = CustomListsUiState.Loading,
-    )
-
-    val customLists: StateFlow<List<CustomList>> = customListsState
-        .map { state ->
-            when (state) {
-                is CustomListsUiState.Success -> state.lists
+                is WatchedUiState.Success -> state.movies
+                    .filter { it.isTv }
+                    .map { it.movieId }
+                    .distinct()
+                    .sorted()
                 else -> emptyList()
             }
         }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-            initialValue = emptyList(),
-        )
+        .distinctUntilChanged()
 
-    val selectedCustomList: StateFlow<CustomList?> = combine(
-        customLists,
-        _selectedCustomListId,
-    ) { lists, selectedId ->
-        if (selectedId == null) null else lists.firstOrNull { it.id == selectedId }
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-        initialValue = null,
-    )
-
-    // "For You" recommendations excluding already watched titles
-    val forYouRecommendations: StateFlow<RecommendationsUiState> = combine(
-        _recommendationsState,
-        watchedMap,
-    ) { recState, watched ->
-        when (recState) {
-            is RecommendationsUiState.Success -> {
-                val filtered = recState.items.filterNot { watched.containsKey(it.uniqueKey) }
-                recState.copy(items = filtered)
+    private val confirmedAllTvSeasons: Flow<Map<Long, Map<Int, WatchedSeason>>> = watchedTvShowIdsFlow
+        .flatMapLatest { tvIds ->
+            if (tvIds.isEmpty()) {
+                flowOf(emptyMap())
+            } else {
+                combine(
+                    tvIds.map { tvId ->
+                        tvProgressRepository.observeSeasonsForAuthUser(tvId)
+                            .map { snapshotState ->
+                                val map = when (snapshotState) {
+                                    is FirestoreSnapshotState.Data -> {
+                                        val confirmedMap = snapshotState.value.associateBy { it.seasonNumber }
+                                        if (!_isSavingTvProgress.value) {
+                                            reconcileOptimisticOverrides(tvId, confirmedMap)
+                                        }
+                                        confirmedMap
+                                    }
+                                    else -> emptyMap()
+                                }
+                                tvId to map
+                            }
+                    }
+                ) { pairs ->
+                    pairs.toMap()
+                }
             }
-            else -> recState
+        }
+
+    val allTvSeasonsByShowId: StateFlow<Map<Long, Map<Int, WatchedSeason>>> = combine(
+        confirmedAllTvSeasons,
+        _optimisticTvOverrides,
+    ) { confirmedByShow, overridesByShow ->
+        if (overridesByShow.isEmpty()) {
+            confirmedByShow
+        } else {
+            val merged = confirmedByShow.toMutableMap()
+            overridesByShow.forEach { (tvId, overrides) ->
+                val showMap = (merged[tvId] ?: emptyMap()).toMutableMap()
+                overrides.forEach { (seasonNum, optDoc) ->
+                    if (optDoc == null) showMap.remove(seasonNum) else showMap[seasonNum] = optDoc
+                }
+                merged[tvId] = showMap
+            }
+            merged
         }
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-        initialValue = RecommendationsUiState.Idle,
+        initialValue = emptyMap(),
     )
 
-    // Stats computed live from watched list and segmented media filter
+    // Watch Diary index: yyyy-MM-dd -> List<WatchDiaryEntry>
+    val watchDiaryByDate: StateFlow<Map<String, List<WatchDiaryEntry>>> = combine(
+        watchedState,
+        allTvSeasonsByShowId,
+        tmdbRepository.seasonCacheVersion,
+    ) { state, seasonsByShow, _ ->
+        val movies = (state as? WatchedUiState.Success)?.movies.orEmpty()
+        WatchDiaryBuilder.buildDiaryByDate(
+            watched = movies,
+            seasonsByShowId = seasonsByShow.mapValues { it.value.values.toList() },
+            episodeDetailsByShowAndSeason = tmdbRepository.snapshotCachedSeasons(),
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+        initialValue = emptyMap(),
+    )
+
+    // Stats computed live from watched list, per-episode watch dates, and segmented media filter
     val statsSummary: StateFlow<CineStatsSummary> = combine(
         watchedState,
         _statsMediaFilter,
-    ) { state, filter ->
+        allTvSeasonsByShowId,
+    ) { state, filter, seasonsByShow ->
         when (state) {
-            is WatchedUiState.Success -> StatsCalculator.computeStats(state.movies, filter)
+            is WatchedUiState.Success -> StatsCalculator.computeStats(
+                watched = state.movies,
+                filter = filter,
+                tvSeasonsByShowId = seasonsByShow.mapValues { it.value.values.toList() },
+            )
             else -> CineStatsSummary()
         }
     }.stateIn(
@@ -1626,7 +1315,8 @@ class CineLogViewModel(
             } else {
                 confirmed != null &&
                     confirmed.watched == optDoc.watched &&
-                    confirmed.watchedEpisodes.sorted() == optDoc.watchedEpisodes.sorted()
+                    confirmed.watchedEpisodes.sorted() == optDoc.watchedEpisodes.sorted() &&
+                    confirmed.normalizedEpisodeWatchDates() == optDoc.normalizedEpisodeWatchDates()
             }
         }
         if (remaining.size != currentOverrides.size) {
@@ -1641,27 +1331,6 @@ class CineLogViewModel(
     }
 
     init {
-        viewModelScope.launch {
-            watchedState.collect { state ->
-                if (state is WatchedUiState.Success) {
-                    val topSeeds = state.movies
-                        .filter { it.userRating >= 4 }
-                        .sortedWith(
-                            compareByDescending<WatchedMovie> { it.userRating }
-                                .thenByDescending { it.watchedAt ?: Timestamp(0, 0) }
-                        )
-                        .take(3)
-                    val seedKey = topSeeds.joinToString(",") { it.uniqueKey }
-                    if (topSeeds.isNotEmpty() && seedKey != lastRecommendationSeedKey) {
-                        lastRecommendationSeedKey = seedKey
-                        loadRecommendationsFromSeeds(topSeeds)
-                    } else if (topSeeds.isEmpty() && _recommendationsState.value !is RecommendationsUiState.Idle) {
-                        lastRecommendationSeedKey = ""
-                        _recommendationsState.value = RecommendationsUiState.Idle
-                    }
-                }
-            }
-        }
 
         // One-time background migration for legacy watched TV shows
         viewModelScope.launch {
@@ -1688,48 +1357,32 @@ class CineLogViewModel(
                 }
             }
         }
-    }
 
-    fun refreshRecommendations() {
-        val movies = (watchedState.value as? WatchedUiState.Success)?.movies.orEmpty()
-        val topSeeds = movies
-            .filter { it.userRating >= 4 }
-            .sortedWith(
-                compareByDescending<WatchedMovie> { it.userRating }
-                    .thenByDescending { it.watchedAt ?: Timestamp(0, 0) }
-            )
-            .take(3)
-        if (topSeeds.isEmpty()) {
-            _recommendationsState.value = RecommendationsUiState.Idle
-            return
-        }
-        loadRecommendationsFromSeeds(topSeeds)
-    }
-
-    private fun loadRecommendationsFromSeeds(seeds: List<WatchedMovie>) {
-        if (!isTmdbKeyConfigured || !isOnline.value) return
+        // Prefetch episode titles once per (tvId, seasonNumber) for seasons with recorded diary dates
         viewModelScope.launch {
-            _recommendationsState.value = RecommendationsUiState.Loading
-            val watchedKeys = watchedMap.value.keys
-            val results = coroutineScope {
-                seeds.map { seed ->
-                    async {
-                        tmdbRepository.getRecommendations(seed.movieId, seed.resolvedMediaType)
-                            .getOrNull()
-                            .orEmpty()
+            allTvSeasonsByShowId.collect { seasonsByShow ->
+                if (!isTmdbKeyConfigured || !isOnline.value) return@collect
+                val toFetch = mutableListOf<Pair<Long, Int>>()
+                seasonsByShow.forEach { (tvId, seasonMap) ->
+                    seasonMap.values.forEach { season ->
+                        if (season.episodeWatchDates.isNotEmpty() &&
+                            tmdbRepository.getCachedSeasonEpisodes(tvId, season.seasonNumber) == null
+                        ) {
+                            val key = "$tvId:${season.seasonNumber}"
+                            if (prefetchedEpisodeSeasonKeys.add(key)) {
+                                toFetch.add(tvId to season.seasonNumber)
+                            }
+                        }
                     }
-                }.awaitAll()
+                }
+                toFetch.chunked(3).forEach { chunk ->
+                    coroutineScope {
+                        chunk.map { (tvId, seasonNum) ->
+                            async { tmdbRepository.getSeasonEpisodes(tvId, seasonNum) }
+                        }.awaitAll()
+                    }
+                }
             }
-            val merged = results.flatten()
-                .distinctBy { it.uniqueKey }
-                .filterNot { watchedKeys.contains(it.uniqueKey) }
-                .sortedByDescending { it.popularity }
-                .take(16)
-
-            _recommendationsState.value = RecommendationsUiState.Success(
-                items = merged,
-                seedTitles = seeds.map { it.title },
-            )
         }
     }
 
@@ -1743,10 +1396,6 @@ class CineLogViewModel(
 
     fun selectWatchedSubTab(subTab: WatchedSubTab) {
         _watchedSubTab.value = subTab
-    }
-
-    fun selectListsSubTab(subTab: ListsSubTab) {
-        _listsSubTab.value = subTab
     }
 
     fun changeDiaryMonth(deltaMonths: Int) {
@@ -1961,15 +1610,13 @@ class CineLogViewModel(
                             summary = movie,
                             details = details,
                             existingWatched = null,
+                            recordWatchLogIfNew = true,
                         )
                     } else {
                         watchedRepository.markAsWatched(movie, details)
                     }
                     result.fold(
                         onSuccess = {
-                            if (watchlistMap.value.containsKey(key)) {
-                                watchlistRepository.removeFromWatchlist(movie.movieId, movie.mediaType)
-                            }
                             _snackbarMessages.tryEmit("Marked \"${movie.title}\" as watched.")
                         },
                         onFailure = { err ->
@@ -2030,260 +1677,6 @@ class CineLogViewModel(
         }
     }
 
-    fun toggleWatchlist(movie: MovieSummary) {
-        val key = movie.uniqueKey
-        if (_pendingWatchlistKeys.value.contains(key)) return
-        val inWatchlist = watchlistMap.value.containsKey(key)
-        viewModelScope.launch {
-            _pendingWatchlistKeys.value += key
-            try {
-                if (inWatchlist) {
-                    watchlistRepository.removeFromWatchlist(movie.movieId, movie.mediaType).fold(
-                        onSuccess = {
-                            _snackbarMessages.tryEmit("Removed \"${movie.title}\" from Watchlist.")
-                        },
-                        onFailure = { err ->
-                            _snackbarMessages.tryEmit(err.localizedMessage ?: "Failed to update Watchlist.")
-                        }
-                    )
-                } else {
-                    val modalDetails = _movieModal.value?.takeIf { it.uniqueKey == key }?.details
-                    val details = modalDetails ?: if (isTmdbKeyConfigured && isOnline.value) {
-                        tmdbRepository.getMediaDetails(
-                            mediaId = movie.movieId,
-                            mediaType = movie.mediaType,
-                            includeImagesAndProviders = false,
-                        ).getOrNull()
-                    } else null
-                    watchlistRepository.addToWatchlist(movie, details).fold(
-                        onSuccess = {
-                            _snackbarMessages.tryEmit("Added \"${movie.title}\" to Watchlist.")
-                        },
-                        onFailure = { err ->
-                            _snackbarMessages.tryEmit(err.localizedMessage ?: "Failed to add to Watchlist.")
-                        }
-                    )
-                }
-            } finally {
-                _pendingWatchlistKeys.value -= key
-            }
-        }
-    }
-
-    fun moveWatchlistToWatched(item: WatchlistItem) {
-        val key = item.uniqueKey
-        if (_pendingToggleKeys.value.contains(key)) return
-        viewModelScope.launch {
-            _pendingToggleKeys.value += key
-            try {
-                val summary = item.toSummary()
-                val details = if (isTmdbKeyConfigured && isOnline.value) {
-                    tmdbRepository.getMediaDetails(
-                        mediaId = item.movieId,
-                        mediaType = item.resolvedMediaType,
-                        includeImagesAndProviders = false,
-                    ).getOrNull()
-                } else null
-
-                val res = if (item.resolvedMediaType == MediaType.TV && details != null && details.seasons.isNotEmpty()) {
-                    markTvShowFullyWatchedInternal(
-                        summary = summary,
-                        details = details,
-                        existingWatched = watchedMap.value[item.uniqueKey],
-                    )
-                } else {
-                    watchedRepository.markAsWatched(summary, details)
-                }
-                res.fold(
-                    onSuccess = {
-                        watchlistRepository.removeFromWatchlist(item.movieId, item.resolvedMediaType)
-                        _snackbarMessages.tryEmit("Moved \"${item.title}\" to Watched!")
-                    },
-                    onFailure = { err ->
-                        _snackbarMessages.tryEmit(err.localizedMessage ?: "Failed to move item.")
-                    }
-                )
-            } finally {
-                _pendingToggleKeys.value -= key
-            }
-        }
-    }
-
-    fun removeFromWatchlist(item: WatchlistItem) {
-        val key = item.uniqueKey
-        if (_pendingWatchlistKeys.value.contains(key)) return
-        viewModelScope.launch {
-            _pendingWatchlistKeys.value += key
-            try {
-                watchlistRepository.removeFromWatchlist(item.movieId, item.resolvedMediaType).fold(
-                    onSuccess = {
-                        _snackbarMessages.tryEmit("Removed \"${item.title}\" from Watchlist.")
-                    },
-                    onFailure = { err ->
-                        _snackbarMessages.tryEmit(err.localizedMessage ?: "Failed to remove item.")
-                    }
-                )
-            } finally {
-                _pendingWatchlistKeys.value -= key
-            }
-        }
-    }
-
-    // Custom Lists actions
-    fun openAddToListSheet(movie: MovieSummary) {
-        _addToListTarget.value = movie
-    }
-
-    fun dismissAddToListSheet() {
-        _addToListTarget.value = null
-    }
-
-    fun openCustomListDetails(listId: String) {
-        _selectedCustomListId.value = listId
-    }
-
-    fun dismissCustomListDetails() {
-        _selectedCustomListId.value = null
-    }
-
-    fun createCustomList(
-        name: String,
-        description: String = "",
-        initialMovie: MovieSummary? = null,
-    ) {
-        viewModelScope.launch {
-            customListRepository.createList(
-                name = name,
-                description = description,
-                initialItem = initialMovie?.toCustomListEntry(),
-            ).fold(
-                onSuccess = {
-                    val suffix = if (initialMovie != null) " & added \"${initialMovie.title}\"" else ""
-                    _snackbarMessages.tryEmit("Created list \"${name.trim()}\"$suffix.")
-                },
-                onFailure = { err ->
-                    _snackbarMessages.tryEmit(err.localizedMessage ?: "Failed to create list.")
-                }
-            )
-        }
-    }
-
-    fun renameCustomList(listId: String, newName: String, newDescription: String? = null) {
-        viewModelScope.launch {
-            customListRepository.renameList(listId, newName, newDescription).fold(
-                onSuccess = {
-                    _snackbarMessages.tryEmit("Updated list \"${newName.trim()}\".")
-                },
-                onFailure = { err ->
-                    _snackbarMessages.tryEmit(err.localizedMessage ?: "Failed to rename list.")
-                }
-            )
-        }
-    }
-
-    fun toggleMovieInList(list: CustomList, movie: MovieSummary) {
-        viewModelScope.launch {
-            customListRepository.toggleMovieInList(list, movie.toCustomListEntry()).fold(
-                onSuccess = { added ->
-                    val verb = if (added) "Added to" else "Removed from"
-                    _snackbarMessages.tryEmit("$verb \"${list.name}\".")
-                },
-                onFailure = { err ->
-                    _snackbarMessages.tryEmit(err.localizedMessage ?: "Failed to update list.")
-                }
-            )
-        }
-    }
-
-    fun removeMovieFromList(list: CustomList, movieId: Long, mediaType: MediaType, title: String) {
-        viewModelScope.launch {
-            customListRepository.removeMovieFromList(list, movieId, mediaType).fold(
-                onSuccess = {
-                    _snackbarMessages.tryEmit("Removed \"$title\" from \"${list.name}\".")
-                },
-                onFailure = { err ->
-                    _snackbarMessages.tryEmit(err.localizedMessage ?: "Failed to remove item.")
-                }
-            )
-        }
-    }
-
-    fun deleteCustomList(list: CustomList) {
-        viewModelScope.launch {
-            customListRepository.deleteList(list.id).fold(
-                onSuccess = {
-                    if (_selectedCustomListId.value == list.id) {
-                        _selectedCustomListId.value = null
-                    }
-                    _snackbarMessages.tryEmit("Deleted list \"${list.name}\".")
-                },
-                onFailure = { err ->
-                    _snackbarMessages.tryEmit(err.localizedMessage ?: "Failed to delete list.")
-                }
-            )
-        }
-    }
-
-    // Surprise Me ("What to Watch Today")
-    fun openSurpriseMe() {
-        val current = _surpriseMeState.value
-        val picked = computeSurprisePick(
-            languageFilter = current.languageFilter,
-            genreFilter = current.genreFilter,
-            maxRuntime = current.maxRuntime,
-            excludeKey = null,
-        )
-        _surpriseMeState.value = picked.copy(isOpen = true)
-    }
-
-    fun dismissSurpriseMe() {
-        _surpriseMeState.value = _surpriseMeState.value.copy(isOpen = false)
-    }
-
-    fun pickSurpriseMovie(
-        languageFilter: String = _surpriseMeState.value.languageFilter,
-        genreFilter: String = _surpriseMeState.value.genreFilter,
-        maxRuntime: Int = _surpriseMeState.value.maxRuntime,
-    ) {
-        val excludeKey = _surpriseMeState.value.pickedItem?.uniqueKey
-        val updated = computeSurprisePick(
-            languageFilter = languageFilter,
-            genreFilter = genreFilter,
-            maxRuntime = maxRuntime,
-            excludeKey = excludeKey,
-        )
-        _surpriseMeState.value = updated.copy(isOpen = true)
-    }
-
-    private fun computeSurprisePick(
-        languageFilter: String,
-        genreFilter: String,
-        maxRuntime: Int,
-        excludeKey: String?,
-    ): SurpriseMeState {
-        val allWatchlist = watchlistMap.value.values.toList()
-        val matching = allWatchlist.filter { item ->
-            val langOk = languageFilter == "all" || item.originalLanguage.equals(languageFilter, ignoreCase = true)
-            val genreOk = genreFilter == "all" || item.genres.any { it.equals(genreFilter, ignoreCase = true) }
-            val runtimeOk = maxRuntime <= 0 || item.runtime == 0 || item.runtime <= maxRuntime
-            langOk && genreOk && runtimeOk
-        }
-        val pool = if (matching.size > 1 && excludeKey != null) {
-            matching.filterNot { it.uniqueKey == excludeKey }
-        } else {
-            matching
-        }
-        val chosen = pool.randomOrNull()
-        return SurpriseMeState(
-            isOpen = true,
-            languageFilter = languageFilter,
-            genreFilter = genreFilter,
-            maxRuntime = maxRuntime,
-            matchingCount = matching.size,
-            pickedItem = chosen,
-        )
-    }
-
     // Import / Export
     fun openImportExportDialog() {
         _showImportExportDialog.value = true
@@ -2299,16 +1692,12 @@ class CineLogViewModel(
 
     fun buildExportCsv(): String {
         val watched = (watchedState.value as? WatchedUiState.Success)?.movies.orEmpty()
-        val watchlist = (watchlistState.value as? WatchlistUiState.Success)?.items.orEmpty()
-        val lists = customLists.value
-        return ImportExportHelper.exportToCsv(watched, watchlist, lists)
+        return ImportExportHelper.exportToCsv(watched, emptyList(), emptyList())
     }
 
     fun buildExportJson(): String {
         val watched = (watchedState.value as? WatchedUiState.Success)?.movies.orEmpty()
-        val watchlist = (watchlistState.value as? WatchlistUiState.Success)?.items.orEmpty()
-        val lists = customLists.value
-        return ImportExportHelper.exportToJson(watched, watchlist, lists)
+        return ImportExportHelper.exportToJson(watched, emptyList(), emptyList())
     }
 
     fun parseAndMatchImportCsv(csvContent: String) {
@@ -2538,10 +1927,6 @@ class CineLogViewModel(
         }
     }
 
-    fun openWatchlistDetails(item: WatchlistItem) {
-        openMovieDetails(item.toSummary())
-    }
-
     private fun fetchMediaDetails(movieId: Long, mediaType: MediaType) {
         val targetKey = "${mediaType.value}_$movieId"
         val existingForSeason = watchedMap.value[targetKey]
@@ -2674,8 +2059,14 @@ class CineLogViewModel(
             else -> existingDoc.watchedEpisodes.filter { it > 0 }.toMutableSet()
         }
 
-        if (!currentWatched.remove(episodeNumber)) {
+        val existingDates = existingDoc?.normalizedEpisodeWatchDates().orEmpty()
+        val wasWatched = currentWatched.contains(episodeNumber)
+        val updatedDates = if (wasWatched) {
+            currentWatched.remove(episodeNumber)
+            EpisodeWatchDateUtils.removeLatestEpisodeWatchDate(existingDates, episodeNumber)
+        } else {
             currentWatched.add(episodeNumber)
+            EpisodeWatchDateUtils.addEpisodeWatchDate(existingDates, episodeNumber, System.currentTimeMillis())
         }
 
         val sortedWatched = currentWatched.sorted()
@@ -2695,6 +2086,7 @@ class CineLogViewModel(
             episodeCount = totalEpCount,
             watched = seasonWatched,
             watchedEpisodes = sortedWatched,
+            episodeWatchDates = updatedDates,
             watchedRuntimeMinutes = seasonRuntime,
         )
         seasonDocsMap[season.seasonNumber] = updatedDoc
@@ -2729,6 +2121,7 @@ class CineLogViewModel(
             watched = seasonWatched,
             watchedEpisodes = sortedWatched,
             watchedRuntimeMinutes = seasonRuntime,
+            episodeWatchDates = updatedDates,
         )
 
         commitTvProgressBatch(
@@ -2747,7 +2140,250 @@ class CineLogViewModel(
         )
     }
 
-    fun onToggleSeasonWatched(tvId: Long, season: TvSeasonSummary) {
+    fun updateEpisodeWatchDate(
+        tvId: Long,
+        season: TvSeasonSummary,
+        episodeNumber: Int,
+        watchDateMillis: Long,
+    ) {
+        if (episodeNumber <= 0 || watchDateMillis <= 0L) return
+        val modal = _movieModal.value?.takeIf { it.mediaType == MediaType.TV && it.movieId == tvId } ?: return
+        val details = modal.details ?: return
+        if (_isSavingTvProgress.value) return
+
+        val seasonDocsMap = modalTvSeasons.value.toMutableMap()
+        val existingDoc = seasonDocsMap[season.seasonNumber]
+        val cachedDetail = tmdbRepository.getCachedSeasonEpisodes(tvId, season.seasonNumber)
+        val totalEpCount = maxOf(
+            season.episodeCount,
+            cachedDetail?.episodes?.size ?: 0,
+            existingDoc?.episodeCount ?: 0,
+        )
+        val allEpNumbers = if (cachedDetail != null && cachedDetail.episodes.isNotEmpty()) {
+            cachedDetail.episodes.map { it.episodeNumber }.distinct().sorted()
+        } else {
+            (1..totalEpCount).toList()
+        }
+
+        val currentWatched = when {
+            existingDoc == null -> mutableSetOf()
+            existingDoc.isConsideredWatched(season.episodeCount) && existingDoc.watchedEpisodes.isEmpty() ->
+                allEpNumbers.toMutableSet()
+            else -> existingDoc.watchedEpisodes.filter { it > 0 }.toMutableSet()
+        }
+        currentWatched.add(episodeNumber)
+
+        val sortedWatched = currentWatched.sorted()
+        val seasonWatched = (allEpNumbers.isNotEmpty() && allEpNumbers.all { currentWatched.contains(it) }) ||
+            (totalEpCount > 0 && sortedWatched.size >= totalEpCount)
+        val updatedDates = EpisodeWatchDateUtils.replaceLatestEpisodeWatchDate(
+            dates = existingDoc?.normalizedEpisodeWatchDates().orEmpty(),
+            episodeNumber = episodeNumber,
+            epochMillis = watchDateMillis,
+        )
+        val seasonRuntime = TvProgressCalculator.computeSeasonRuntimeMinutes(
+            watchedEpisodes = sortedWatched,
+            seasonDetail = cachedDetail,
+            fallbackAvgEpisodeRuntime = details.runtime,
+        )
+
+        val updatedDoc = WatchedSeason(
+            id = season.seasonNumber.toString(),
+            userId = currentUserId,
+            tvId = tvId,
+            seasonNumber = season.seasonNumber,
+            episodeCount = totalEpCount,
+            watched = seasonWatched,
+            watchedEpisodes = sortedWatched,
+            episodeWatchDates = updatedDates,
+            watchedRuntimeMinutes = seasonRuntime,
+        )
+        seasonDocsMap[season.seasonNumber] = updatedDoc
+
+        val previousOverrides = _optimisticTvOverrides.value[tvId]
+        val nextOverrides = (previousOverrides ?: emptyMap()).toMutableMap().apply {
+            put(season.seasonNumber, updatedDoc)
+        }
+        _optimisticTvOverrides.value = _optimisticTvOverrides.value + (tvId to nextOverrides)
+
+        val cachedDetailsBySeason = details.seasons.mapNotNull { s ->
+            tmdbRepository.getCachedSeasonEpisodes(tvId, s.seasonNumber)?.let { s.seasonNumber to it }
+        }.toMap()
+
+        val progress = TvProgressCalculator.compute(
+            seasons = details.seasons,
+            seasonDocs = seasonDocsMap,
+            fallbackTotalSeasons = details.numberOfSeasons,
+            fallbackTotalEpisodes = details.numberOfEpisodes,
+            fallbackAvgEpisodeRuntime = details.runtime,
+            episodeDetailsBySeason = cachedDetailsBySeason,
+        )
+
+        val seasonWrite = SeasonBatchWrite(
+            seasonNumber = season.seasonNumber,
+            episodeCount = totalEpCount,
+            watched = seasonWatched,
+            watchedEpisodes = sortedWatched,
+            watchedRuntimeMinutes = seasonRuntime,
+            episodeWatchDates = updatedDates,
+        )
+
+        commitTvProgressBatch(
+            tvId = tvId,
+            seasonNumbersForLog = listOf(season.seasonNumber),
+            summary = modal.summary,
+            details = details,
+            existingWatched = watchedMap.value[modal.uniqueKey],
+            seasonWrites = listOf(seasonWrite),
+            deleteSeasonNumbers = emptyList(),
+            progress = progress,
+            existingSeasonIds = modalTvSeasons.value.keys,
+            previousOverrides = previousOverrides,
+            successToast = "Updated S${season.seasonNumber} E$episodeNumber watch date.",
+            retryAction = { updateEpisodeWatchDate(tvId, season, episodeNumber, watchDateMillis) },
+        )
+    }
+
+    fun logEpisodeRewatch(
+        tvId: Long,
+        seasonNumber: Int,
+        episodeNumber: Int,
+        watchDateMillis: Long = System.currentTimeMillis(),
+    ) {
+        if (seasonNumber < 0 || episodeNumber <= 0 || watchDateMillis <= 0L) return
+        if (_isSavingTvProgress.value) return
+        val existingWatched = watchedMap.value["tv_$tvId"] ?: return
+        val summary = existingWatched.toSummary()
+
+        viewModelScope.launch {
+            _isSavingTvProgress.value = true
+            val previousOverrides = _optimisticTvOverrides.value[tvId]
+            try {
+                val modalDetails = _movieModal.value?.takeIf {
+                    it.mediaType == MediaType.TV && it.movieId == tvId
+                }?.details
+                val details = modalDetails
+                    ?: if (isTmdbKeyConfigured && isOnline.value) {
+                        tmdbRepository.getTvDetails(tvId).getOrNull()
+                    } else null
+
+                val seasonDocsMap = (allTvSeasonsByShowId.value[tvId] ?: emptyMap()).toMutableMap()
+                val existingDoc = seasonDocsMap[seasonNumber]
+                val cachedDetail = tmdbRepository.getCachedSeasonEpisodes(tvId, seasonNumber)
+                val seasonSummary = details?.seasons?.firstOrNull { it.seasonNumber == seasonNumber }
+                val totalEpCount = maxOf(
+                    seasonSummary?.episodeCount ?: 0,
+                    cachedDetail?.episodes?.size ?: 0,
+                    existingDoc?.episodeCount ?: 0,
+                )
+                val allEpNumbers = if (cachedDetail != null && cachedDetail.episodes.isNotEmpty()) {
+                    cachedDetail.episodes.map { it.episodeNumber }.distinct().sorted()
+                } else {
+                    (1..totalEpCount).toList()
+                }
+                val currentWatched = when {
+                    existingDoc == null -> mutableSetOf()
+                    existingDoc.isConsideredWatched(totalEpCount) && existingDoc.watchedEpisodes.isEmpty() ->
+                        allEpNumbers.toMutableSet()
+                    else -> existingDoc.watchedEpisodes.filter { it > 0 }.toMutableSet()
+                }
+                currentWatched.add(episodeNumber)
+                val sortedWatched = currentWatched.sorted()
+                val seasonWatched = (allEpNumbers.isNotEmpty() && allEpNumbers.all { currentWatched.contains(it) }) ||
+                    (totalEpCount > 0 && sortedWatched.size >= totalEpCount)
+                val updatedDates = EpisodeWatchDateUtils.addEpisodeWatchDate(
+                    dates = existingDoc?.normalizedEpisodeWatchDates().orEmpty(),
+                    episodeNumber = episodeNumber,
+                    epochMillis = watchDateMillis,
+                )
+                val fallbackRuntime = details?.runtime ?: existingWatched.runtime
+                val seasonRuntime = TvProgressCalculator.computeSeasonRuntimeMinutes(
+                    watchedEpisodes = sortedWatched,
+                    seasonDetail = cachedDetail,
+                    fallbackAvgEpisodeRuntime = fallbackRuntime,
+                )
+                val updatedDoc = WatchedSeason(
+                    id = seasonNumber.toString(),
+                    userId = currentUserId,
+                    tvId = tvId,
+                    seasonNumber = seasonNumber,
+                    episodeCount = totalEpCount,
+                    watched = seasonWatched,
+                    watchedEpisodes = sortedWatched,
+                    episodeWatchDates = updatedDates,
+                    watchedRuntimeMinutes = seasonRuntime,
+                )
+                seasonDocsMap[seasonNumber] = updatedDoc
+
+                val nextOverrides = (previousOverrides ?: emptyMap()).toMutableMap().apply {
+                    put(seasonNumber, updatedDoc)
+                }
+                _optimisticTvOverrides.value = _optimisticTvOverrides.value + (tvId to nextOverrides)
+
+                val seasonSummaries = details?.seasons?.takeIf { it.isNotEmpty() }
+                    ?: seasonDocsMap.values
+                        .sortedBy { it.seasonNumber }
+                        .map { s ->
+                            TvSeasonSummary(
+                                seasonNumber = s.seasonNumber,
+                                name = "Season ${s.seasonNumber}",
+                                episodeCount = s.episodeCount,
+                            )
+                        }
+                val cachedDetailsBySeason = seasonSummaries.mapNotNull { s ->
+                    tmdbRepository.getCachedSeasonEpisodes(tvId, s.seasonNumber)?.let { s.seasonNumber to it }
+                }.toMap()
+
+                val progress = TvProgressCalculator.compute(
+                    seasons = seasonSummaries,
+                    seasonDocs = seasonDocsMap,
+                    fallbackTotalSeasons = details?.numberOfSeasons ?: existingWatched.numberOfSeasons,
+                    fallbackTotalEpisodes = details?.numberOfEpisodes ?: existingWatched.numberOfEpisodes,
+                    fallbackAvgEpisodeRuntime = fallbackRuntime,
+                    episodeDetailsBySeason = cachedDetailsBySeason,
+                )
+                val seasonWrite = SeasonBatchWrite(
+                    seasonNumber = seasonNumber,
+                    episodeCount = totalEpCount,
+                    watched = seasonWatched,
+                    watchedEpisodes = sortedWatched,
+                    watchedRuntimeMinutes = seasonRuntime,
+                    episodeWatchDates = updatedDates,
+                )
+
+                tvProgressRepository.saveTvProgressBatch(
+                    summary = summary,
+                    details = details,
+                    existingWatched = existingWatched,
+                    seasonWrites = listOf(seasonWrite),
+                    deleteSeasonNumbers = emptyList(),
+                    progress = progress,
+                    existingSeasonIds = seasonDocsMap.keys,
+                ).fold(
+                    onSuccess = {
+                        emitSnackbar("Logged rewatch for \"${existingWatched.title} • S$seasonNumber E$episodeNumber\".")
+                    },
+                    onFailure = { err ->
+                        rollbackTvOverrides(tvId, previousOverrides)
+                        emitSnackbar(TvProgressRepository.formatSaveError(err))
+                    },
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                rollbackTvOverrides(tvId, previousOverrides)
+                emitSnackbar(TvProgressRepository.formatSaveError(e))
+            } finally {
+                _isSavingTvProgress.value = false
+            }
+        }
+    }
+
+    fun onToggleSeasonWatched(
+        tvId: Long,
+        season: TvSeasonSummary,
+        diaryDateMillis: Long? = null,
+    ) {
         if (season.isUpcoming || _isSavingTvProgress.value) return
         val modal = _movieModal.value?.takeIf { it.mediaType == MediaType.TV && it.movieId == tvId } ?: return
         val details = modal.details ?: return
@@ -2782,6 +2418,7 @@ class CineLogViewModel(
             tvId = tvId,
             targetSeasons = listOf(season),
             markWatched = !isCurrentlyWatched,
+            diaryDateMillis = diaryDateMillis,
         )
     }
 
@@ -2789,7 +2426,10 @@ class CineLogViewModel(
         _earlierSeasonsPrompt.value = null
     }
 
-    fun confirmMarkEarlierSeasons(markAllUpToTarget: Boolean) {
+    fun confirmMarkEarlierSeasons(
+        markAllUpToTarget: Boolean,
+        diaryDateMillis: Long? = null,
+    ) {
         val prompt = _earlierSeasonsPrompt.value ?: return
         _earlierSeasonsPrompt.value = null
         val modal = _movieModal.value?.takeIf { it.mediaType == MediaType.TV && it.movieId == prompt.tvId } ?: return
@@ -2806,10 +2446,14 @@ class CineLogViewModel(
             tvId = prompt.tvId,
             targetSeasons = targets,
             markWatched = true,
+            diaryDateMillis = diaryDateMillis,
         )
     }
 
-    fun markAllSeasonsWatched(tvId: Long) {
+    fun markAllSeasonsWatched(
+        tvId: Long,
+        diaryDateMillis: Long? = null,
+    ) {
         if (_isSavingTvProgress.value) return
         val modal = _movieModal.value?.takeIf { it.mediaType == MediaType.TV && it.movieId == tvId } ?: return
         val details = modal.details ?: return
@@ -2820,6 +2464,7 @@ class CineLogViewModel(
             tvId = tvId,
             targetSeasons = airedRegular,
             markWatched = true,
+            diaryDateMillis = diaryDateMillis,
             customToast = "Marked all seasons of \"${modal.summary.title}\" watched!",
         )
     }
@@ -2860,10 +2505,47 @@ class CineLogViewModel(
         )
     }
 
+    private fun buildBulkSeasonDates(
+        priorDoc: WatchedSeason?,
+        epNums: List<Int>,
+        markWatched: Boolean,
+        diaryDateMillis: Long?,
+    ): Map<String, List<Long>> {
+        val priorDates = priorDoc?.normalizedEpisodeWatchDates().orEmpty()
+        val priorWatchedSet = priorDoc?.watchedEpisodes?.filter { it > 0 }?.toSet().orEmpty()
+        return if (markWatched) {
+            if (diaryDateMillis != null) {
+                var next = priorDates
+                epNums.forEach { epNum ->
+                    val hasExistingDates = !next[epNum.toString()].isNullOrEmpty()
+                    if (!hasExistingDates || epNum !in priorWatchedSet) {
+                        next = EpisodeWatchDateUtils.addEpisodeWatchDate(next, epNum, diaryDateMillis)
+                    }
+                }
+                next
+            } else {
+                // "Don't add" — preserve existing dates without inventing new ones
+                priorDates
+            }
+        } else {
+            var next = priorDates
+            val epsToClear = if (priorWatchedSet.isNotEmpty()) {
+                priorWatchedSet
+            } else {
+                priorDates.keys.mapNotNull { it.toIntOrNull() }.toSet()
+            }
+            epsToClear.forEach { epNum ->
+                next = EpisodeWatchDateUtils.removeLatestEpisodeWatchDate(next, epNum)
+            }
+            next
+        }
+    }
+
     private fun applySeasonsWatchedState(
         tvId: Long,
         targetSeasons: List<TvSeasonSummary>,
         markWatched: Boolean,
+        diaryDateMillis: Long? = null,
         customToast: String? = null,
     ) {
         val modal = _movieModal.value?.takeIf { it.mediaType == MediaType.TV && it.movieId == tvId } ?: return
@@ -2872,11 +2554,13 @@ class CineLogViewModel(
         if (_isSavingTvProgress.value) return
 
         val previousOverrides = _optimisticTvOverrides.value[tvId]
-        val initialSeasonDocs = modalTvSeasons.value.toMutableMap()
+        val preActionSeasonDocs = modalTvSeasons.value
+        val initialSeasonDocs = preActionSeasonDocs.toMutableMap()
         val initialOverrides = (previousOverrides ?: emptyMap()).toMutableMap()
 
         // Apply immediate optimistic state so UI stays ticked without flicker
         targetSeasons.forEach { season ->
+            val priorDoc = preActionSeasonDocs[season.seasonNumber]
             val cached = tmdbRepository.getCachedSeasonEpisodes(tvId, season.seasonNumber)
             val totalEpCount = maxOf(season.episodeCount, cached?.episodes?.size ?: 0)
             val epNums = if (markWatched) {
@@ -2895,6 +2579,7 @@ class CineLogViewModel(
                     fallbackAvgEpisodeRuntime = details.runtime,
                 )
             } else 0
+            val updatedDates = buildBulkSeasonDates(priorDoc, epNums, markWatched, diaryDateMillis)
             val optDoc = WatchedSeason(
                 id = season.seasonNumber.toString(),
                 userId = currentUserId,
@@ -2903,6 +2588,7 @@ class CineLogViewModel(
                 episodeCount = totalEpCount,
                 watched = markWatched,
                 watchedEpisodes = epNums,
+                episodeWatchDates = updatedDates,
                 watchedRuntimeMinutes = runtimeMins,
             )
             initialSeasonDocs[season.seasonNumber] = optDoc
@@ -2915,7 +2601,7 @@ class CineLogViewModel(
             val seasonNumbersLog = targetSeasons.map { it.seasonNumber }
             Log.d(
                 TAG,
-                "applySeasonsWatchedState start tvId=$tvId seasonNumber=$seasonNumbersLog markWatched=$markWatched"
+                "applySeasonsWatchedState start tvId=$tvId seasonNumber=$seasonNumbersLog markWatched=$markWatched diaryDate=$diaryDateMillis"
             )
             try {
                 // Always fetch /tv/{id}/season/{n} if needed when marking watched so watchedEpisodes has all episodes
@@ -2950,6 +2636,7 @@ class CineLogViewModel(
                 val writes = mutableListOf<SeasonBatchWrite>()
 
                 targetSeasons.forEach { season ->
+                    val priorDoc = preActionSeasonDocs[season.seasonNumber]
                     val cached = loadedDetails[season.seasonNumber]
                     val epNums = if (markWatched) {
                         if (cached != null && cached.episodes.isNotEmpty()) {
@@ -2968,6 +2655,7 @@ class CineLogViewModel(
                             fallbackAvgEpisodeRuntime = details.runtime,
                         )
                     } else 0
+                    val updatedDates = buildBulkSeasonDates(priorDoc, epNums, markWatched, diaryDateMillis)
 
                     val seasonModel = WatchedSeason(
                         id = season.seasonNumber.toString(),
@@ -2977,6 +2665,7 @@ class CineLogViewModel(
                         episodeCount = totalEpCount,
                         watched = markWatched,
                         watchedEpisodes = epNums,
+                        episodeWatchDates = updatedDates,
                         watchedRuntimeMinutes = runtimeMins,
                     )
                     seasonDocsMap[season.seasonNumber] = seasonModel
@@ -2988,6 +2677,7 @@ class CineLogViewModel(
                             watched = markWatched,
                             watchedEpisodes = epNums,
                             watchedRuntimeMinutes = runtimeMins,
+                            episodeWatchDates = updatedDates,
                         )
                     )
                 }
@@ -3022,9 +2712,6 @@ class CineLogViewModel(
                             TAG,
                             "applySeasonsWatchedState success tvId=$tvId seasonNumber=$seasonNumbersLog markWatched=$markWatched status=${progress.status}"
                         )
-                        if (progress.status != TvWatchStatus.NOT_STARTED && watchlistMap.value.containsKey(modal.uniqueKey)) {
-                            watchlistRepository.removeFromWatchlist(modal.movieId, MediaType.TV)
-                        }
                         emitSnackbar(toast)
                     },
                     onFailure = { err ->
@@ -3037,7 +2724,15 @@ class CineLogViewModel(
                         emitSnackbar(
                             message = TvProgressRepository.formatSaveError(err),
                             actionLabel = "Retry",
-                            onAction = { applySeasonsWatchedState(tvId, targetSeasons, markWatched, customToast) },
+                            onAction = {
+                                applySeasonsWatchedState(
+                                    tvId = tvId,
+                                    targetSeasons = targetSeasons,
+                                    markWatched = markWatched,
+                                    diaryDateMillis = diaryDateMillis,
+                                    customToast = customToast,
+                                )
+                            },
                         )
                     }
                 )
@@ -3053,7 +2748,15 @@ class CineLogViewModel(
                 emitSnackbar(
                     message = TvProgressRepository.formatSaveError(e),
                     actionLabel = "Retry",
-                    onAction = { applySeasonsWatchedState(tvId, targetSeasons, markWatched, customToast) },
+                    onAction = {
+                        applySeasonsWatchedState(
+                            tvId = tvId,
+                            targetSeasons = targetSeasons,
+                            markWatched = markWatched,
+                            diaryDateMillis = diaryDateMillis,
+                            customToast = customToast,
+                        )
+                    },
                 )
             } finally {
                 _isSavingTvProgress.value = false
@@ -3105,9 +2808,6 @@ class CineLogViewModel(
                             TAG,
                             "commitTvProgressBatch success tvId=$tvId seasonNumber=$seasonNumbersForLog status=${progress.status}"
                         )
-                        if (progress.status != TvWatchStatus.NOT_STARTED && watchlistMap.value.containsKey(summary.uniqueKey)) {
-                            watchlistRepository.removeFromWatchlist(summary.movieId, MediaType.TV)
-                        }
                         successToast?.let { emitSnackbar(it) }
                     },
                     onFailure = { err ->
@@ -3148,13 +2848,21 @@ class CineLogViewModel(
         summary: MovieSummary,
         details: MovieDetails,
         existingWatched: WatchedMovie?,
+        recordWatchLogIfNew: Boolean = false,
     ): Result<Unit> {
         val airedRegular = details.seasons
             .filter { !it.isSpecial && !it.isUpcoming && it.episodeCount > 0 }
             .ifEmpty { details.seasons.filter { !it.isSpecial && it.episodeCount > 0 } }
         if (airedRegular.isEmpty()) {
+            if (!recordWatchLogIfNew && existingWatched != null) {
+                return Result.success(Unit)
+            }
             return watchedRepository.markAsWatched(summary, details)
         }
+        val existingSeasonDocs = tvProgressRepository.getSeasonsForShow(summary.movieId)
+            .getOrDefault(emptyList())
+            .associateBy { it.seasonNumber }
+
         val loadedDetails = mutableMapOf<Int, TvSeasonDetail>()
         airedRegular.chunked(3).forEach { chunk ->
             coroutineScope {
@@ -3171,6 +2879,7 @@ class CineLogViewModel(
         }
         val seasonDocsMap = mutableMapOf<Int, WatchedSeason>()
         val writes = airedRegular.map { season ->
+            val existingDates = existingSeasonDocs[season.seasonNumber]?.normalizedEpisodeWatchDates().orEmpty()
             val cached = loadedDetails[season.seasonNumber]
             val epCount = maxOf(season.episodeCount, cached?.episodes?.size ?: 0)
             val epNums = if (cached != null && cached.episodes.isNotEmpty()) {
@@ -3191,6 +2900,7 @@ class CineLogViewModel(
                 episodeCount = epCount,
                 watched = true,
                 watchedEpisodes = epNums,
+                episodeWatchDates = existingDates,
                 watchedRuntimeMinutes = runtimeMins,
             )
             SeasonBatchWrite(
@@ -3199,6 +2909,7 @@ class CineLogViewModel(
                 watched = true,
                 watchedEpisodes = epNums,
                 watchedRuntimeMinutes = runtimeMins,
+                episodeWatchDates = existingDates,
             )
         }
         val progress = TvProgressCalculator.compute(
@@ -3216,6 +2927,7 @@ class CineLogViewModel(
             seasonWrites = writes,
             deleteSeasonNumbers = emptyList(),
             progress = progress,
+            createParentWatchLog = if (recordWatchLogIfNew) listOf(todayIsoDate()) else emptyList(),
         )
     }
 
@@ -3231,6 +2943,7 @@ class CineLogViewModel(
                 summary = item.toSummary(),
                 details = details,
                 existingWatched = item,
+                recordWatchLogIfNew = false,
             )
             if (res.isFailure) {
                 allSucceeded = false
@@ -3269,9 +2982,6 @@ class CineLogViewModel(
                     },
                 ).let { markRes ->
                     if (markRes.isSuccess) {
-                        if (mediaType != MediaType.TV && watchlistMap.value.containsKey(key)) {
-                            watchlistRepository.removeFromWatchlist(movieId, mediaType)
-                        }
                         watchedRepository.updateRatingAndNote(
                             movieId = movieId,
                             userRating = userRating,
@@ -3339,38 +3049,6 @@ class CineLogViewModel(
     fun setThemeMode(mode: ThemeMode) {
         viewModelScope.launch {
             settingsRepository.setThemeMode(mode)
-        }
-    }
-
-    fun selectAccentPreset(preset: AccentPreset) {
-        val pref = LocalAccentPreference(preset = preset, hex = preset.defaultHex)
-        _accentPreference.value = pref
-        viewModelScope.launch {
-            settingsRepository.saveAccentPreference(preset, preset.defaultHex).onFailure { err ->
-                _snackbarMessages.tryEmit("Theme updated locally (sync pending: ${err.localizedMessage})")
-            }
-        }
-    }
-
-    fun saveCustomAccentHex(rawHex: String) {
-        val normalized = UserSettingsRepository.normalizeHexColor(rawHex)
-        if (normalized == null) {
-            _snackbarMessages.tryEmit("Enter a valid 6-digit hex color like #E50914.")
-            return
-        }
-        val matchingPreset = AccentPreset.entries
-            .firstOrNull { it != AccentPreset.CUSTOM && it.defaultHex.equals(normalized, ignoreCase = true) }
-            ?: AccentPreset.CUSTOM
-        _accentPreference.value = LocalAccentPreference(preset = matchingPreset, hex = normalized)
-        viewModelScope.launch {
-            settingsRepository.saveAccentPreference(matchingPreset, normalized).fold(
-                onSuccess = {
-                    _snackbarMessages.tryEmit("Theme accent saved ($normalized).")
-                },
-                onFailure = { err ->
-                    _snackbarMessages.tryEmit("Theme saved locally (sync pending: ${err.localizedMessage})")
-                }
-            )
         }
     }
 

@@ -1,13 +1,17 @@
 package com.example
 
+import com.example.data.model.EpisodeWatchDateUtils
 import com.example.data.model.MediaType
 import com.example.data.model.QuickReaction
 import com.example.data.model.StatsCalculator
+import com.example.data.model.StatsMediaFilter
 import com.example.data.model.TvWatchStatus
 import com.example.data.model.WatchedMovie
+import com.example.data.model.WatchedSeason
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.TimeZone
 
 class StatsCalculatorTest {
 
@@ -177,11 +181,69 @@ class StatsCalculatorTest {
         assertEquals(6, allStats.userRatingDistribution.first { it.label == "Unrated" }.count)
         assertEquals("Sci-Fi", allStats.genreStats.first().label)
 
-        val tvStats = StatsCalculator.computeStats(watched, com.example.data.model.StatsMediaFilter.TV_SERIES)
+        val tvStats = StatsCalculator.computeStats(watched, StatsMediaFilter.TV_SERIES)
         assertEquals(2, tvStats.totalTitles)
         assertEquals(0, tvStats.moviesCount)
         assertEquals(2, tvStats.tvCount)
         assertEquals(2, tvStats.releaseYearStats.sumOf { it.count })
         assertEquals(2, tvStats.userRatingDistribution.sumOf { it.count })
+    }
+
+    @Test
+    fun computeStats_includesEpisodeWatchDatesAndAvoidsLegacyDoubleCount() {
+        val utc = TimeZone.getTimeZone("UTC")
+        val ep1Millis = EpisodeWatchDateUtils.isoDateToEpochMillis("2026-11-05", utc)!!
+        val ep2Millis = EpisodeWatchDateUtils.isoDateToEpochMillis("2026-12-10", utc)!!
+
+        val watched = listOf(
+            WatchedMovie(
+                movieId = 500L,
+                mediaType = MediaType.TV.value,
+                title = "VisionQuest",
+                runtime = 45,
+                status = TvWatchStatus.WATCHING.key,
+                watchedEpisodesCount = 2,
+                watchedRuntimeMinutes = 90,
+                watchLog = listOf("2026-11-05", "2026-10-01"),
+            ),
+            WatchedMovie(
+                movieId = 501L,
+                mediaType = MediaType.TV.value,
+                title = "Bulk No-Diary Show",
+                runtime = 50,
+                status = TvWatchStatus.COMPLETED.key,
+                watchedEpisodesCount = 6,
+                watchedRuntimeMinutes = 300,
+                watchLog = emptyList(),
+            ),
+        )
+        val seasons = mapOf(
+            500L to listOf(
+                WatchedSeason(
+                    id = "1",
+                    tvId = 500L,
+                    seasonNumber = 1,
+                    episodeCount = 8,
+                    watchedEpisodes = listOf(1, 2),
+                    episodeWatchDates = mapOf(
+                        "1" to listOf(ep1Millis),
+                        "2" to listOf(ep2Millis),
+                    ),
+                )
+            )
+        )
+
+        val stats = StatsCalculator.computeStats(
+            watched = watched,
+            filter = StatsMediaFilter.TV_SERIES,
+            tvSeasonsByShowId = seasons,
+            timeZone = utc,
+        )
+
+        // 2 episodes + 1 distinct legacy date (2026-10-01) = 3; 2026-11-05 is not double-counted
+        assertEquals(3, stats.totalWatchEvents)
+        assertTrue(stats.monthlyWatchStats.any { it.label == "Nov '26" && it.count == 1 })
+        assertTrue(stats.monthlyWatchStats.any { it.label == "Dec '26" && it.count == 1 })
+        assertTrue(stats.monthlyWatchStats.any { it.label == "Oct '26" && it.count == 1 })
     }
 }

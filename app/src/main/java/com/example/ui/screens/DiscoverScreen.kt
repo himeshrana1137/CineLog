@@ -32,8 +32,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
@@ -82,11 +80,10 @@ import com.example.data.model.LanguageChipCount
 import com.example.data.model.MovieSummary
 import com.example.data.model.WatchProvidersRegion
 import com.example.data.model.WatchedMovie
-import com.example.data.model.WatchlistItem
 import com.example.ui.DiscoverMediaFilter
 import com.example.ui.DiscoverUiState
-import com.example.ui.RecommendationsUiState
 import com.example.ui.components.CineEmptyState
+import com.example.ui.components.ConfigureDialogSystemBars
 import com.example.ui.components.DiscoverMovieCard
 import com.example.ui.components.MovieSkeletonCard
 import com.example.ui.theme.CineTheme
@@ -103,27 +100,19 @@ fun DiscoverScreen(
     onLanguageSelected: (String) -> Unit,
     discoverState: DiscoverUiState,
     filteredMovies: List<MovieSummary>,
-    forYouState: RecommendationsUiState,
-    watchlistCount: Int,
     watchedMap: Map<String, WatchedMovie>,
-    watchlistMap: Map<String, WatchlistItem>,
     watchProvidersCache: Map<String, WatchProvidersRegion>,
     pendingToggleKeys: Set<String>,
-    pendingWatchlistKeys: Set<String>,
     columnsCount: Int,
     onMovieClick: (MovieSummary) -> Unit,
     onToggleWatched: (MovieSummary) -> Unit,
-    onToggleWatchlist: (MovieSummary) -> Unit,
-    onAddToList: (MovieSummary) -> Unit,
-    onOpenSurpriseMe: () -> Unit,
-    onRefreshRecommendations: () -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var showLanguageSheet by remember { mutableStateOf(false) }
 
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val listBottomPadding = 84.dp + navBarBottom
+    val listBottomPadding = 96.dp + navBarBottom
     val totalResultsCount = (discoverState as? DiscoverUiState.Success)?.movies?.size ?: 0
     val selectedLanguageLabel = remember(selectedLanguage, languageChips) {
         if (selectedLanguage == "all") {
@@ -433,134 +422,6 @@ fun DiscoverScreen(
                             }
                         }
 
-                        // Compact single-row "What to watch today?" card (shown once at top)
-                        if (!discoverState.isSearchResult) {
-                            item(span = { GridItemSpan(maxLineSpan) }, key = "what_to_watch_today_card") {
-                                Surface(
-                                    color = MaterialTheme.colorScheme.surface,
-                                    shape = MaterialTheme.shapes.medium,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            modifier = Modifier.weight(1f),
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.AutoAwesome,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(18.dp),
-                                            )
-                                            Text(
-                                                text = if (watchlistCount > 0) {
-                                                    "What to watch today?"
-                                                } else {
-                                                    "Pick from Watchlist"
-                                                },
-                                                style = MaterialTheme.typography.titleMedium,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Button(
-                                            onClick = onOpenSurpriseMe,
-                                            shape = RoundedCornerShape(10.dp),
-                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                                            modifier = Modifier
-                                                .height(48.dp)
-                                                .testTag("discover_surprise_me_button"),
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Casino,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(17.dp),
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(
-                                                text = "Surprise Me",
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                fontWeight = FontWeight.Bold,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // "For You" personalized recommendations (compact horizontal posters 132dp wide)
-                        if (!discoverState.isSearchResult && forYouState is RecommendationsUiState.Success && forYouState.items.isNotEmpty()) {
-                            item(span = { GridItemSpan(maxLineSpan) }, key = "for_you_section") {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("for_you_recommendations_section"),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    DiscoverSectionHeader(
-                                        title = "FOR YOU",
-                                        icon = Icons.Rounded.AutoAwesome,
-                                        iconTint = CineTheme.extraColors.gold,
-                                        subtitle = if (forYouState.seedTitles.isNotEmpty()) {
-                                            "Because you loved ${forYouState.seedTitles.take(2).joinToString(" & ")}"
-                                        } else null,
-                                        trailing = {
-                                            IconButton(
-                                                onClick = onRefreshRecommendations,
-                                                modifier = Modifier.minimumInteractiveComponentSize(),
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Refresh,
-                                                    contentDescription = "Refresh recommendations",
-                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    modifier = Modifier.size(20.dp),
-                                                )
-                                            }
-                                        },
-                                    )
-
-                                    LazyRow(
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                        contentPadding = PaddingValues(end = 8.dp),
-                                    ) {
-                                        items(
-                                            items = forYouState.items,
-                                            key = { "rec_${it.uniqueKey}" },
-                                        ) { rec ->
-                                            val watchedEntry = watchedMap[rec.uniqueKey]
-                                            val inWatchlist = watchlistMap.containsKey(rec.uniqueKey)
-                                            DiscoverMovieCard(
-                                                movie = rec,
-                                                isWatched = watchedEntry != null,
-                                                isInWatchlist = inWatchlist,
-                                                isToggling = pendingToggleKeys.contains(rec.uniqueKey),
-                                                isWatchlistToggling = pendingWatchlistKeys.contains(rec.uniqueKey),
-                                                userRating = watchedEntry?.userRating ?: 0,
-                                                providers = watchProvidersCache[rec.uniqueKey],
-                                                onCardClick = { onMovieClick(rec) },
-                                                onToggleWatched = { onToggleWatched(rec) },
-                                                onToggleWatchlist = { onToggleWatchlist(rec) },
-                                                onAddToList = { onAddToList(rec) },
-                                                compact = true,
-                                                modifier = Modifier.width(134.dp),
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
                         // "Popular TV Shows" horizontal carousel (compact horizontal posters 134dp wide)
                         if (popularTvShows.isNotEmpty()) {
                             item(span = { GridItemSpan(maxLineSpan) }, key = "popular_tv_section") {
@@ -585,19 +446,14 @@ fun DiscoverScreen(
                                             key = { "pop_tv_${it.uniqueKey}" },
                                         ) { show ->
                                             val watchedEntry = watchedMap[show.uniqueKey]
-                                            val inWatchlist = watchlistMap.containsKey(show.uniqueKey)
                                             DiscoverMovieCard(
                                                 movie = show,
                                                 isWatched = watchedEntry != null,
-                                                isInWatchlist = inWatchlist,
                                                 isToggling = pendingToggleKeys.contains(show.uniqueKey),
-                                                isWatchlistToggling = pendingWatchlistKeys.contains(show.uniqueKey),
                                                 userRating = watchedEntry?.userRating ?: 0,
                                                 providers = watchProvidersCache[show.uniqueKey],
                                                 onCardClick = { onMovieClick(show) },
                                                 onToggleWatched = { onToggleWatched(show) },
-                                                onToggleWatchlist = { onToggleWatchlist(show) },
-                                                onAddToList = { onAddToList(show) },
                                                 compact = true,
                                                 modifier = Modifier.width(134.dp),
                                             )
@@ -621,19 +477,14 @@ fun DiscoverScreen(
                             key = { it.uniqueKey },
                         ) { movie ->
                             val watchedEntry = watchedMap[movie.uniqueKey]
-                            val inWatchlist = watchlistMap.containsKey(movie.uniqueKey)
                             DiscoverMovieCard(
                                 movie = movie,
                                 isWatched = watchedEntry != null,
-                                isInWatchlist = inWatchlist,
                                 isToggling = pendingToggleKeys.contains(movie.uniqueKey),
-                                isWatchlistToggling = pendingWatchlistKeys.contains(movie.uniqueKey),
                                 userRating = watchedEntry?.userRating ?: 0,
                                 providers = watchProvidersCache[movie.uniqueKey],
                                 onCardClick = { onMovieClick(movie) },
                                 onToggleWatched = { onToggleWatched(movie) },
-                                onToggleWatchlist = { onToggleWatchlist(movie) },
-                                onAddToList = { onAddToList(movie) },
                             )
                         }
                     }
@@ -784,6 +635,7 @@ private fun DiscoverLanguagePickerSheet(
         contentColor = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.testTag("discover_language_sheet"),
     ) {
+        ConfigureDialogSystemBars()
         Column(
             modifier = Modifier
                 .fillMaxWidth()

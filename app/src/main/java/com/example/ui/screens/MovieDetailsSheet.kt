@@ -1,8 +1,12 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,12 +16,11 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -30,10 +33,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Bookmark
-import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -49,7 +49,6 @@ import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -57,7 +56,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -70,27 +68,37 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.model.CastMember
@@ -107,14 +115,17 @@ import com.example.ui.CineSnackbarEvent
 import com.example.ui.EarlierSeasonsPrompt
 import com.example.ui.MovieModalState
 import com.example.ui.SeasonEpisodesLoadState
+import com.example.ui.components.ConfigureDialogSystemBars
 import com.example.ui.components.InteractiveStarRatingBar
 import com.example.ui.components.TvSeasonEpisodeSection
 import com.example.ui.components.YouTubeTrailerPlayer
 import com.example.ui.theme.CineTheme
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.launch
 import java.util.Locale
+import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MovieDetailsSheet(
     modalState: MovieModalState,
@@ -125,29 +136,43 @@ fun MovieDetailsSheet(
     earlierSeasonsPrompt: EarlierSeasonsPrompt?,
     snackbarMessages: SharedFlow<String>? = null,
     snackbarEvents: SharedFlow<CineSnackbarEvent>? = null,
-    isInWatchlist: Boolean,
     isTogglingWatched: Boolean,
-    isTogglingWatchlist: Boolean,
     onDismiss: () -> Unit,
     onToggleWatched: () -> Unit,
-    onToggleWatchlist: () -> Unit,
-    onAddToList: () -> Unit,
     onLogRewatch: (WatchedMovie) -> Unit,
     onRemoveWatchDate: (WatchedMovie, Int) -> Unit,
     onShareCard: ((WatchedMovie) -> Unit)?,
     onOpenImageGalleryItem: (String, TmdbImageItem) -> Unit,
     onExpandSeason: (Int) -> Unit,
     onRetrySeason: (Int) -> Unit,
-    onToggleSeasonWatched: (TvSeasonSummary) -> Unit,
+    onToggleSeasonWatched: (TvSeasonSummary, Long?) -> Unit,
     onToggleEpisodeWatched: (TvSeasonSummary, Int) -> Unit,
-    onMarkAllSeasonsWatched: () -> Unit,
+    onUpdateEpisodeWatchDate: (TvSeasonSummary, Int, Long) -> Unit,
+    onMarkAllSeasonsWatched: (Long?) -> Unit,
     onResetTvProgress: () -> Unit,
-    onConfirmEarlierSeasons: (Boolean) -> Unit,
+    onConfirmEarlierSeasons: (Boolean, Long?) -> Unit,
     onDismissEarlierPrompt: () -> Unit,
     onSaveReview: (userRating: Int, note: String, watchedSeason: Int, reaction: String) -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val sheetSnackbarHostState = remember { SnackbarHostState() }
+    val scrollState = rememberScrollState()
+    val coroutineScope = rememberCoroutineScope()
+    val dragOffsetY = remember(modalState.uniqueKey) { Animatable(0f) }
+    val dismissThresholdPx = with(LocalDensity.current) { 120.dp.toPx() }
+    val blockParentVerticalScroll = remember {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset = Offset(0f, available.y)
+
+            override suspend fun onPostFling(
+                consumed: Velocity,
+                available: Velocity,
+            ): Velocity = Velocity(0f, available.y)
+        }
+    }
     LaunchedEffect(snackbarEvents, snackbarMessages) {
         if (snackbarEvents != null) {
             snackbarEvents.collect { event ->
@@ -199,25 +224,87 @@ fun MovieDetailsSheet(
         }
     }
 
-    ModalBottomSheet(
+    Dialog(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
-        dragHandle = null,
+        properties = DialogProperties(
+            dismissOnBackPress = true,
+            dismissOnClickOutside = false,
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
     ) {
+        ConfigureDialogSystemBars()
+        BackHandler(onBack = onDismiss)
+
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding(),
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.55f))
+                .statusBarsPadding()
+                .padding(top = 8.dp),
+            contentAlignment = Alignment.BottomCenter,
         ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .verticalScroll(rememberScrollState()),
-        ) {
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .offset { IntOffset(0, dragOffsetY.value.roundToInt()) },
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        // Dedicated top handle bar: ONLY this strip drags/closes the sheet
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.surface)
+                                .pointerInput(modalState.uniqueKey) {
+                                    detectVerticalDragGestures(
+                                        onDragEnd = {
+                                            coroutineScope.launch {
+                                                if (dragOffsetY.value > dismissThresholdPx) {
+                                                    onDismiss()
+                                                } else {
+                                                    dragOffsetY.animateTo(0f, tween(180))
+                                                }
+                                            }
+                                        },
+                                        onDragCancel = {
+                                            coroutineScope.launch {
+                                                dragOffsetY.animateTo(0f, tween(180))
+                                            }
+                                        },
+                                        onVerticalDrag = { change, dragAmount ->
+                                            change.consume()
+                                            coroutineScope.launch {
+                                                val next = (dragOffsetY.value + dragAmount).coerceAtLeast(0f)
+                                                dragOffsetY.snapTo(next)
+                                            }
+                                        },
+                                    )
+                                }
+                                .padding(top = 10.dp, bottom = 10.dp)
+                                .testTag("details_sheet_drag_handle"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(40.dp)
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)),
+                            )
+                        }
+
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .nestedScroll(blockParentVerticalScroll)
+                                .verticalScroll(scrollState)
+                                .navigationBarsPadding(),
+                        ) {
             // Hero Backdrop / Poster header
             Box(
                 modifier = Modifier
@@ -490,7 +577,7 @@ fun MovieDetailsSheet(
                     }
                 }
 
-                // Mark as Watched / Watchlist / Share Card Actions
+                // Mark as Watched / Share Card / Rewatch Actions
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -565,7 +652,7 @@ fun MovieDetailsSheet(
                                 shape = RoundedCornerShape(12.dp),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                 modifier = Modifier
-                                    .weight(1f)
+                                    .fillMaxWidth()
                                     .height(48.dp)
                                     .testTag("modal_mark_watched_button"),
                             ) {
@@ -590,84 +677,29 @@ fun MovieDetailsSheet(
                                     )
                                 }
                             }
-
-                            OutlinedButton(
-                                onClick = onToggleWatchlist,
-                                enabled = !isTogglingWatchlist,
-                                shape = RoundedCornerShape(12.dp),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .testTag("modal_watchlist_button"),
-                            ) {
-                                if (isTogglingWatchlist) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(16.dp),
-                                        strokeWidth = 2.dp,
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = if (isInWatchlist) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = if (isInWatchlist) stringResource(R.string.in_watchlist)
-                                        else "Watchlist",
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
                         }
                     }
 
-                    // Add to Custom List button & Rewatch Counter when watched
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        OutlinedButton(
-                            onClick = onAddToList,
+                    if (watchedMovie != null) {
+                        Button(
+                            onClick = { onLogRewatch(watchedMovie) },
                             shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                contentColor = CineTheme.extraColors.gold,
+                            ),
                             modifier = Modifier
-                                .weight(1f)
+                                .fillMaxWidth()
                                 .height(48.dp)
-                                .testTag("modal_add_to_list_button"),
+                                .testTag("modal_watched_again_button"),
                         ) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                                imageVector = Icons.Rounded.Repeat,
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp),
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Add to List")
-                        }
-
-                        if (watchedMovie != null) {
-                            Button(
-                                onClick = { onLogRewatch(watchedMovie) },
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                    contentColor = CineTheme.extraColors.gold,
-                                ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .testTag("modal_watched_again_button"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Repeat,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Watched again (${watchedMovie.watchCount}×)")
-                            }
+                            Text("Watched again (${watchedMovie.watchCount}×)")
                         }
                     }
 
@@ -739,6 +771,7 @@ fun MovieDetailsSheet(
                         onRetrySeason = onRetrySeason,
                         onToggleSeasonWatched = onToggleSeasonWatched,
                         onToggleEpisodeWatched = onToggleEpisodeWatched,
+                        onUpdateEpisodeWatchDate = onUpdateEpisodeWatchDate,
                         onMarkAllSeasonsWatched = onMarkAllSeasonsWatched,
                         onResetProgress = onResetTvProgress,
                         onConfirmEarlierSeasons = onConfirmEarlierSeasons,
@@ -924,9 +957,13 @@ fun MovieDetailsSheet(
 
                 // Lazy-loaded YouTube Official Trailer
                 val trailer = details?.trailerVideo
-                if (trailer != null) {
+                val trailerCandidates = details?.trailerCandidates.orEmpty()
+                if (trailer != null || trailerCandidates.isNotEmpty()) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-                    YouTubeTrailerPlayer(trailer = trailer)
+                    YouTubeTrailerPlayer(
+                        trailer = trailer,
+                        trailerCandidates = trailerCandidates,
+                    )
                 }
 
                 // India OTT Watch Providers Section
@@ -1072,23 +1109,26 @@ fun MovieDetailsSheet(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(48.dp))
-            }
-        }
+                        Spacer(modifier = Modifier.height(48.dp))
+                    }
+                }
+                    }
 
-            SnackbarHost(
-                hostState = sheetSnackbarHostState,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(16.dp),
-            ) { data ->
-                Snackbar(
-                    snackbarData = data,
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    actionColor = MaterialTheme.colorScheme.primary,
-                )
+                    SnackbarHost(
+                        hostState = sheetSnackbarHostState,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(16.dp),
+                    ) { data ->
+                        Snackbar(
+                            snackbarData = data,
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            actionColor = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
             }
         }
     }

@@ -8,6 +8,7 @@ import com.example.data.firebase.OperationType
 import com.example.data.firebase.handleFirestoreError
 import com.example.data.firebase.observeAuthGatedFirestoreStream
 import com.example.data.firebase.verifyReadOnlyServerFetch
+import com.example.data.model.EpisodeWatchDateUtils
 import com.example.data.model.MediaType
 import com.example.data.model.MovieDetails
 import com.example.data.model.MovieSummary
@@ -15,7 +16,6 @@ import com.example.data.model.TvComputedProgress
 import com.example.data.model.WatchedMovie
 import com.example.data.model.WatchedSeason
 import com.example.data.model.firestoreWatchedDocId
-import com.example.data.model.todayIsoDate
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -48,6 +48,7 @@ data class SeasonBatchWrite(
     val watched: Boolean,
     val watchedEpisodes: List<Int>,
     val watchedRuntimeMinutes: Int,
+    val episodeWatchDates: Map<String, List<Long>> = emptyMap(),
 )
 
 class TvProgressRepository(
@@ -203,6 +204,7 @@ class TvProgressRepository(
         deleteSeasonNumbers: List<Int> = emptyList(),
         progress: TvComputedProgress,
         existingSeasonIds: Set<Int> = emptySet(),
+        createParentWatchLog: List<String> = emptyList(),
     ): Result<Unit> {
         val uid = try {
             requireUserId()
@@ -256,6 +258,7 @@ class TvProgressRepository(
                     totalSeasons = totalSeasons,
                     totalEpisodes = totalEpisodes,
                     progress = progress,
+                    createParentWatchLog = createParentWatchLog,
                 )
                 batch.commit().await()
             } else {
@@ -281,6 +284,7 @@ class TvProgressRepository(
                         totalSeasons = totalSeasons,
                         totalEpisodes = totalEpisodes,
                         progress = progress,
+                        createParentWatchLog = createParentWatchLog,
                     )
                     batch.commit().await()
                 } else {
@@ -308,6 +312,7 @@ class TvProgressRepository(
                                 totalSeasons = totalSeasons,
                                 totalEpisodes = totalEpisodes,
                                 progress = progress,
+                                createParentWatchLog = createParentWatchLog,
                             )
                         }
                         batch.commit().await()
@@ -349,6 +354,7 @@ class TvProgressRepository(
         write: SeasonBatchWrite,
     ) {
         val cleanEpisodes = write.watchedEpisodes.filter { it > 0 }.distinct().sorted().take(2000)
+        val cleanDates = EpisodeWatchDateUtils.sanitizeEpisodeWatchDates(write.episodeWatchDates)
         val payload = buildMap<String, Any?> {
             put("userId", uid)
             put("tvId", tvId)
@@ -356,6 +362,7 @@ class TvProgressRepository(
             put("episodeCount", write.episodeCount.coerceIn(0, 2000))
             put("watched", write.watched)
             put("watchedEpisodes", cleanEpisodes)
+            put("episodeWatchDates", cleanDates)
             put("watchedRuntimeMinutes", write.watchedRuntimeMinutes.coerceIn(0, 500000))
             put("watchedAt", if (write.watched) FieldValue.serverTimestamp() else null)
             put("updatedAt", FieldValue.serverTimestamp())
@@ -375,6 +382,7 @@ class TvProgressRepository(
         totalSeasons: Int,
         totalEpisodes: Int,
         progress: TvComputedProgress,
+        createParentWatchLog: List<String> = emptyList(),
     ) {
         if (parentExists) {
             val updates = buildMap<String, Any> {
@@ -430,7 +438,7 @@ class TvProgressRepository(
                 put("nextUpSeason", progress.nextUpSeason.coerceIn(0, 200))
                 put("nextUpEpisode", progress.nextUpEpisode.coerceIn(0, 5000))
                 put("currentSeason", progress.currentSeason.coerceIn(0, 200))
-                put("watchLog", listOf(todayIsoDate()))
+                put("watchLog", createParentWatchLog)
                 put("watchedAt", FieldValue.serverTimestamp())
                 put("updatedAt", FieldValue.serverTimestamp())
             }

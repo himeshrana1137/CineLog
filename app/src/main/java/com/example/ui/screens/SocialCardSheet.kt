@@ -59,6 +59,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.model.WatchedMovie
+import com.example.ui.components.ConfigureDialogSystemBars
 import com.example.util.MediaSaver
 import com.example.util.SocialCardFormat
 import kotlinx.coroutines.launch
@@ -105,6 +106,7 @@ fun SocialCardSheet(
         containerColor = MaterialTheme.colorScheme.surface,
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
+        ConfigureDialogSystemBars()
         Column(
             modifier = Modifier
                 .fillMaxWidth()

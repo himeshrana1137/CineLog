@@ -58,7 +58,7 @@
 
 ## About
 
-CineLog is a native Android cinema tracking platform crafted for moviegoers and TV series enthusiasts who want full ownership of their viewing history. Built with modern Android architecture and Jetpack Compose, it eliminates fragmented watchlists and scattered notes by consolidating your entire entertainment journey into a sleek, responsive personal archive. With real-time cloud synchronization, seamless offline caching, India OTT streaming availability, and deep analytics, CineLog delivers a fluid cinema companion on your mobile device.
+CineLog is a native Android cinema tracking platform crafted for moviegoers and TV series enthusiasts who want full ownership of their viewing history. Built with modern Android architecture and Jetpack Compose, it keeps your watched films, TV episodes, ratings, and notes in one responsive personal archive. With real-time cloud synchronization, seamless offline caching, India OTT streaming availability, and deep analytics, CineLog delivers a fluid cinema companion on your mobile device.
 
 ---
 
@@ -81,25 +81,22 @@ CineLog is a native Android cinema tracking platform crafted for moviegoers and 
 - **Real-Time Cloud Sync**: Realtime Firestore synchronization via active snapshot listeners keeps your history updated across devices.
 - **Offline-First Architecture**: 100 MB persistent Firestore cache coupled with a 150 MB Coil image disk cache for instant offline browsing.
 - **Network State Awareness**: Live connectivity observer that presents a discreet status banner when operating offline.
-- **Manual Sync & Recovery**: Auth-aware Firestore listeners attach after sign-in and recover from errors, backed by a **Sync now** button, pull-to-refresh on Watched, and a **Last synced** time in Settings.
+- **Manual Sync & Recovery**: Auth-aware Firestore listeners start after sign-in and recover cleanly from errors, backed by a **Sync now** button, pull-to-refresh on Watched, and a **Last synced** timestamp in Settings.
 
 ### 🔍 Discover and search
 - **Combined Movies & TV Search**: Unified exploration across the entire TMDB catalog with dedicated filters for All, Movies, and TV Shows.
 - **Trending & Popular Feeds**: Dynamic carousels for weekly trending media and popular releases.
-- **Personalized "For You"**: Algorithmic recommendations tailored from titles rated 4 stars or higher in your watched history.
-- **"Surprise Me" Picker**: Quick decision assistant that randomly draws recommendations from your Watchlist with runtime and media type filters.
 - **Regional & Language Filtering**: Filter by original audio language (Hindi, English, regional Indian cinema, foreign languages).
 - **India OTT Streaming Providers**: View real-time Stream, Rent, and Buy provider badges for the India region (`IN`) powered by JustWatch data.
-- **Embedded Video Previews**: Lazy-loaded YouTube trailers with season-preferred video selection via `android-youtube-player`.
-- **Reliable TMDB Access**: Uses DNS over HTTPS fallback (Cloudflare, then Google, then system DNS) strictly for TMDB hosts, paired with bounded retries, an error card with a **Retry** button, cached **Offline data**, and a **Connection check** tool in Settings.
+- **Trailers with Auto-Fallback**: Lazy-loaded YouTube trailers (`android-youtube-player`) with season-preferred ordering, a **Try another video** switcher for multiple candidates, and an automatic fallback to the YouTube app or browser on error or 6-second timeout.
+- **Reliable TMDB Access**: Uses DNS over HTTPS fallback (Cloudflare, then Google, then system DNS) strictly for TMDB hosts (`api.themoviedb.org`, `image.tmdb.org`), bounded retries, an error card with **Retry**, cached **Offline data**, and a **Connection check** tool in Settings.
 
 ### 🍿 Tracking
-- **Dual Lists**: Dedicated Watched archive and Watchlist with single-tap status toggling from cards and details sheets.
+- **Watched Archive**: Single-tap watched status toggling from Discover cards and details sheets.
 - **Ratings & Personal Reviews**: Express your impressions with a 1-to-5 star rating bar and private review notes.
 - **Quick Emoji Reactions**: Tag movies with quick reaction emojis (🤯 *Mind-blown*, 😭 *Emotional*, 🤩 *Masterpiece*, 😂 *Hilarious*, 😴 *Boring*) and filter your library by reaction.
-- **Rewatch Counter & Watch Diary**: Track multiple viewings with a `+1` rewatch counter and revisit your journey via a monthly Watch Diary calendar.
-- **Custom Curated Collections**: Create, rename, and manage custom themed lists with drag-and-drop or card additions.
-- **Complete Data Portability**: Import your existing viewing logs from IMDb or Letterboxd CSV files (with automatic TMDB matching, resolution, and skip capabilities), and export your entire collection to standard CSV or JSON.
+- **Rewatch Counter & Watch Diary**: Track movie or episode rewatches with `+1` and browse a monthly Watch Diary calendar that logs one entry per watched TV series episode alongside movies.
+- **Complete Data Portability**: Import your viewing history from IMDb or Letterboxd CSV files (with automatic TMDB matching, conflict resolution, and skip options), and export your watched library to CSV or JSON.
 
 ### 📺 TV tracking
 - **Granular Season & Episode Checklists**: Check off individual episodes with interactive checkboxes; completing all episodes automatically marks the season watched.
@@ -121,8 +118,7 @@ CineLog is a native Android cinema tracking platform crafted for moviegoers and 
 ### ✨ Extras
 - **Spoiler-Free Social Cards**: Export clean viewing summary graphics in 9:16 Story (1080x1920) or 1:1 Square (1080x1080) for Instagram, WhatsApp, or Twitter sharing without revealing notes or spoilers.
 - **Phone Wallpaper Cropper**: Interactive pan-and-zoom 9:16 aspect ratio poster cropper with gallery save.
-- **Appearance**: Choose between **System default**, **Light**, and **Dark** theme modes in Settings (saved per device, defaulting to Dark).
-- **Custom Theme Accent Picker**: Personalize the app's visual identity with Cinema Red, Gold Yellow, Electric Blue, Royal Purple, Neon Green, or any custom `#RRGGBB` hex code.
+- **Appearance**: Switch between **System default**, **Light**, and **Dark** theme modes in Settings (stored locally per device in DataStore, defaulting to Dark).
 - **Cinematic Login Wall**: Full-screen Marvel Studios poster slideshow (`with_companies=420`) with Ken Burns zoom, 24-hour cache, and trending fallback.
 - **Polished Visual Identity**: Vector Canvas squircle gradient icon, custom brand typography wordmark, animated entry transition, and native Android 12+ splash screen.
 
@@ -142,7 +138,7 @@ CineLog is a native Android cinema tracking platform crafted for moviegoers and 
 | **Cloud Database** | Firebase Cloud Firestore | BOM `34.17.0` (with 100 MB persistent offline cache) |
 | **Authentication** | Google Sign-In | Android Credential Manager (`1.5.0`), `googleid 1.1.1`, Firebase Auth |
 | **Local Storage** | Jetpack DataStore & Preferences | DataStore Preferences `1.1.7` & SharedPreferences |
-| **Video Player** | Android YouTube Player | `12.1.1` (`com.pierfrancescosoffritti.androidyoutubeplayer:core`) |
+| **Video Player** | Android YouTube Player | `13.1.0` (`com.pierfrancescosoffritti.androidyoutubeplayer:core`) |
 | **System Integration** | AndroidX Core Splashscreen | `1.2.0` |
 | **Testing** | JUnit4, Robolectric, Coroutines Test | JUnit `4.13.2`, Robolectric `4.16.1`, AndroidX Test `1.3.0`, Firebase Emulator Suite |
 
@@ -153,15 +149,15 @@ CineLog is a native Android cinema tracking platform crafted for moviegoers and 
 CineLog adheres to Google's recommended Modern Android Architecture principles:
 - **Presentation Layer**: Built completely in declarative Jetpack Compose. Screens observe single immutable UI state objects exposed via `StateFlow` from `CineLogViewModel`. User intents flow unidirectionally into the ViewModel.
 - **Domain & State Management**: `CineLogViewModel` orchestrates business logic, filters, optimistic overrides for seamless UI toggles, and data aggregation.
-- **Data Layer**: Clean Repository abstractions (`TmdbRepository`, `WatchedMovieRepository`, `TvProgressRepository`, `WatchlistRepository`, `CustomListRepository`, `UserSettingsRepository`). Repositories encapsulate remote REST interactions via Retrofit, real-time Firestore listeners, and local DataStore caches.
+- **Data Layer**: Clean Repository abstractions (`TmdbRepository`, `WatchedMovieRepository`, `TvProgressRepository`, `UserSettingsRepository`). Repositories encapsulate remote REST interactions via Retrofit, real-time Firestore listeners, and local DataStore caches.
 
 ```mermaid
 flowchart TD
     subgraph UI["Presentation Layer (Jetpack Compose)"]
         A[DiscoverScreen]
         B[WatchedScreen]
-        C[WatchlistScreen]
-        D[StatsScreen]
+        C[StatsScreen]
+        D[SettingsScreen]
         E[MovieDetailsSheet]
         F[SocialCardSheet]
     end
@@ -174,8 +170,6 @@ flowchart TD
         H[TmdbRepository]
         I[WatchedMovieRepository]
         J[TvProgressRepository]
-        K[WatchlistRepository]
-        L[CustomListRepository]
         M[UserSettingsRepository]
     end
 
@@ -191,15 +185,11 @@ flowchart TD
     G --> H
     G --> I
     G --> J
-    G --> K
-    G --> L
     G --> M
 
     H --> N
     I --> O
     J --> O
-    K --> O
-    L --> O
     M --> O
     M --> P
     H --> P
@@ -223,7 +213,7 @@ CineLog/
 │       │       │   ├── firebase/   # Firestore provider & error handlers
 │       │       │   ├── model/      # Data models & calculators
 │       │       │   ├── remote/     # Retrofit TMDB API service & DTOs
-│       │       │   └── repository/ # Repositories (TMDB, Watched, TV, Lists)
+│       │       │   └── repository/ # Repositories (TMDB, Watched, TV, Settings)
 │       │       ├── ui/
 │       │       │   ├── CineLogViewModel.kt
 │       │       │   ├── components/ # Custom charts, logo, cards, video
@@ -324,20 +314,12 @@ users/{userId}/
 │   │   #         note, reaction, watchLog, watchedAt, updatedAt, etc.
 │   └── seasons/{seasonNumber}
 │           # docId is seasonNumber (e.g. "1", "2")
-│           # Fields: userId, tvId, seasonNumber, episodeCount,
-│           #         watched, watchedEpisodes, watchedRuntimeMinutes, updatedAt
-│
-├── watchlist/{docId}
-│       # docId is movieId or "tv_{tvId}"
-│       # Fields: userId, movieId, mediaType, title, rating, addedAt, updatedAt
-│
-├── lists/{listId}
-│       # Custom lists created by the user
-│       # Fields: userId, name, description, items, createdAt, updatedAt
+│           # Fields: userId, tvId, seasonNumber, episodeCount, watched,
+│           #         watchedEpisodes, episodeWatchDates, watchedRuntimeMinutes, updatedAt
 │
 └── settings/preferences
-        # User UI preferences and migration flags
-        # Fields: userId, accentPreset, accentHex, tvMigrationCompleted, updatedAt
+        # User migration state and preferences
+        # Fields: userId, tvMigrationCompleted, updatedAt
 ```
 </details>
 
@@ -376,9 +358,9 @@ The project's `.gitignore` file is strictly configured to exclude all of these p
 
 ## Troubleshooting
 
-- **Discover keeps loading or shows an error**: Some mobile networks block TMDB DNS lookups. CineLog automatically falls back to DNS over HTTPS for TMDB hosts; if it still fails to load, set your phone's Private DNS to `one.one.one.one`.
-- **Google sign-in fails on a new build**: Run `./gradlew signingReport` and add the debug SHA-1 fingerprint to your Firebase project settings.
-- **`PERMISSION_DENIED` while syncing**: Tap **Sync now**, sign in again, and confirm that your Firestore security rules are deployed.
+- **Discover keeps loading**: Some mobile networks block TMDB DNS requests. CineLog falls back to DNS over HTTPS for TMDB hosts; if it still stalls, set your phone's Private DNS to `one.one.one.one`.
+- **Google sign-in fails on a new build**: Run `./gradlew signingReport` and add the debug SHA-1 fingerprint to your Firebase Android app settings.
+- **`PERMISSION_DENIED` while syncing**: Tap **Sync now**, sign in again, and confirm that the Firestore security rules are deployed.
 
 ---
 
@@ -394,14 +376,13 @@ The project's `.gitignore` file is strictly configured to exclude all of these p
 - [x] India OTT watch providers integration (JustWatch TMDB data)
 - [x] In-depth analytics dashboard (Screen time, Genre donut, Release year, Ratings, Monthly trend)
 - [x] Top 25 actors and directors analytics with detail drill-down
-- [x] Rewatch counter and monthly Watch Diary calendar
-- [x] Custom curated user collections
+- [x] Rewatch counter and monthly Watch Diary calendar with per-episode TV series entries
 - [x] IMDb & Letterboxd CSV import and CineLog CSV/JSON export
 - [x] Spoiler-free social card generation (Story 9:16 & Square 1:1)
 - [x] Pan-and-zoom 9:16 phone wallpaper cropper
-- [x] Dynamic theme accent color customization
 - [x] System default, Light, and Dark theme modes
 - [x] Animated Marvel poster slideshow login background
+- [x] Embedded YouTube trailers with candidate switching and automatic YouTube app fallback
 - [x] TMDB DNS-over-HTTPS fallback, bounded retries, offline data cache, and Settings connection check
 - [x] Sync recovery controls (Sync now, pull-to-refresh, Last synced time, and auth-aware listeners)
 - [x] Comprehensive unit and emulator-backed security rule test coverage
@@ -425,7 +406,7 @@ Contributions, bug reports, and suggestions are welcome!
    ```
 3. Commit your changes using clear, descriptive commit messages:
    ```bash
-   git commit -m "feat: add support for custom watchlist sorting"
+   git commit -m "feat: add support for episode watch notes"
    ```
 4. Verify that all unit tests pass:
    ```bash

@@ -5,6 +5,7 @@ import android.util.Log
 import com.example.BuildConfig
 import com.example.data.model.MediaImages
 import com.example.data.model.MediaType
+import com.example.data.model.MediaVideo
 import com.example.data.model.MovieDetails
 import com.example.data.model.MovieSummary
 import com.example.data.model.TvSeasonDetail
@@ -20,6 +21,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
@@ -72,6 +76,8 @@ class TmdbRepository internal constructor(
     private val tvFullDetailsCache = ConcurrentHashMap<Long, MovieDetails>()
     private val tvBaseDetailsCache = ConcurrentHashMap<Long, MovieDetails>()
     private val seasonEpisodesCache = ConcurrentHashMap<String, TvSeasonDetail>()
+    private val _seasonCacheVersion = MutableStateFlow(0)
+    val seasonCacheVersion: StateFlow<Int> = _seasonCacheVersion.asStateFlow()
 
     private fun sanitizeCredential(raw: String): String {
         var value = raw.trim()
@@ -393,21 +399,23 @@ class TmdbRepository internal constructor(
                     }
                 } else null
 
-                val trailerDeferred = if (includeImagesAndProviders) {
+                val trailerCandidatesDeferred = if (includeImagesAndProviders) {
                     async {
                         runCatching {
                             when (mode) {
                                 AuthMode.API_KEY -> apiService.getMovieVideos(movieId = movieId, apiKey = credential)
                                 AuthMode.BEARER_TOKEN -> apiService.getMovieVideos(movieId = movieId, bearerAuth = "Bearer $credential")
-                            }.toBestYoutubeTrailer()
-                        }.getOrNull()
+                            }.toYoutubeTrailerCandidates()
+                        }.getOrDefault(emptyList<MediaVideo>())
                     }
                 } else null
 
+                val trailerCandidates = trailerCandidatesDeferred?.await().orEmpty()
                 detailDeferred.await().toDetails(
                     images = imagesDeferred?.await() ?: MediaImages(),
                     watchProvidersIN = providersDeferred?.await(),
-                    trailerVideo = trailerDeferred?.await(),
+                    trailerVideo = trailerCandidates.firstOrNull(),
+                    trailerCandidates = trailerCandidates,
                 )
             }
         }
@@ -461,14 +469,14 @@ class TmdbRepository internal constructor(
                     }
                 } else null
 
-                val seriesTrailerDeferred = if (includeImagesAndProviders) {
+                val seriesTrailersDeferred = if (includeImagesAndProviders) {
                     async {
                         runCatching {
                             when (mode) {
                                 AuthMode.API_KEY -> apiService.getTvVideos(tvId = tvId, apiKey = credential)
                                 AuthMode.BEARER_TOKEN -> apiService.getTvVideos(tvId = tvId, bearerAuth = "Bearer $credential")
-                            }.toBestYoutubeTrailer()
-                        }.getOrNull()
+                            }.toYoutubeTrailerCandidates()
+                        }.getOrDefault(emptyList<MediaVideo>())
                     }
                 } else null
 
@@ -481,7 +489,7 @@ class TmdbRepository internal constructor(
                             ?.seasonNumber
                 } else null
 
-                val seasonTrailer = if (targetSeasonNumber != null) {
+                val seasonTrailers = if (targetSeasonNumber != null) {
                     runCatching {
                         when (mode) {
                             AuthMode.API_KEY -> apiService.getTvSeasonVideos(
@@ -494,16 +502,18 @@ class TmdbRepository internal constructor(
                                 seasonNumber = targetSeasonNumber,
                                 bearerAuth = "Bearer $credential",
                             )
-                        }.toBestYoutubeTrailer()
-                    }.getOrNull()
-                } else null
+                        }.toYoutubeTrailerCandidates()
+                    }.getOrDefault(emptyList())
+                } else emptyList()
 
-                val chosenTrailer = seasonTrailer ?: seriesTrailerDeferred?.await()
+                val combinedTrailers = (seasonTrailers + seriesTrailersDeferred?.await().orEmpty())
+                    .distinctBy { it.key }
 
                 val built = rawDto.toDetails(
                     images = imagesDeferred?.await() ?: MediaImages(),
                     watchProvidersIN = providersDeferred?.await(),
-                    trailerVideo = chosenTrailer,
+                    trailerVideo = combinedTrailers.firstOrNull(),
+                    trailerCandidates = combinedTrailers,
                 )
                 tvBaseDetailsCache[tvId] = built
                 if (includeImagesAndProviders) {
@@ -535,12 +545,26 @@ class TmdbRepository internal constructor(
             }
             val model = dto.toModel(tvId)
             seasonEpisodesCache[cacheKey] = model
+            _seasonCacheVersion.value += 1
             model
         }
     }
 
     fun getCachedSeasonEpisodes(tvId: Long, seasonNumber: Int): TvSeasonDetail? =
         seasonEpisodesCache["$tvId:$seasonNumber"]
+
+    fun snapshotCachedSeasons(): Map<Pair<Long, Int>, TvSeasonDetail> {
+        val snapshot = linkedMapOf<Pair<Long, Int>, TvSeasonDetail>()
+        seasonEpisodesCache.forEach { (key, detail) ->
+            val parts = key.split(':')
+            val tvId = parts.getOrNull(0)?.toLongOrNull()
+            val seasonNum = parts.getOrNull(1)?.toIntOrNull()
+            if (tvId != null && seasonNum != null) {
+                snapshot[tvId to seasonNum] = detail
+            }
+        }
+        return snapshot
+    }
 
     suspend fun getRecommendations(
         mediaId: Long,

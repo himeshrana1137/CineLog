@@ -145,6 +145,7 @@ data class TmdbMovieDetailDto(
         images: MediaImages = MediaImages(),
         watchProvidersIN: WatchProvidersRegion? = null,
         trailerVideo: MediaVideo? = null,
+        trailerCandidates: List<MediaVideo> = listOfNotNull(trailerVideo),
     ): MovieDetails {
         val directors = credits?.crew.orEmpty()
             .filter { it.job.equals("Director", ignoreCase = true) }
@@ -180,7 +181,8 @@ data class TmdbMovieDetailDto(
             tagline = tagline.orEmpty(),
             images = images,
             watchProvidersIN = watchProvidersIN,
-            trailerVideo = trailerVideo,
+            trailerVideo = trailerVideo ?: trailerCandidates.firstOrNull(),
+            trailerCandidates = trailerCandidates,
         )
     }
 }
@@ -208,6 +210,7 @@ data class TmdbTvDetailDto(
         images: MediaImages = MediaImages(),
         watchProvidersIN: WatchProvidersRegion? = null,
         trailerVideo: MediaVideo? = null,
+        trailerCandidates: List<MediaVideo> = listOfNotNull(trailerVideo),
     ): MovieDetails {
         val directorsFromCrew = credits?.crew.orEmpty()
             .filter {
@@ -262,7 +265,8 @@ data class TmdbTvDetailDto(
             seasons = mappedSeasons,
             images = images,
             watchProvidersIN = watchProvidersIN,
-            trailerVideo = trailerVideo,
+            trailerVideo = trailerVideo ?: trailerCandidates.firstOrNull(),
+            trailerCandidates = trailerCandidates,
         )
     }
 }
@@ -453,29 +457,34 @@ data class TmdbVideosResponse(
     val id: Long = 0L,
     val results: List<TmdbVideoDto> = emptyList(),
 ) {
-    fun toBestYoutubeTrailer(): MediaVideo? {
+    fun toYoutubeTrailerCandidates(): List<MediaVideo> {
         val youtubeVideos = results.filter {
             it.site.equals("YouTube", ignoreCase = true) && it.key.isNotBlank()
         }
-        if (youtubeVideos.isEmpty()) return null
-        val best = youtubeVideos.sortedWith(
+        if (youtubeVideos.isEmpty()) return emptyList()
+        return youtubeVideos.sortedWith(
             compareByDescending<TmdbVideoDto> { it.type.equals("Trailer", ignoreCase = true) && it.official }
                 .thenByDescending { it.type.equals("Trailer", ignoreCase = true) }
                 .thenByDescending { it.type.equals("Teaser", ignoreCase = true) && it.official }
                 .thenByDescending { it.type.equals("Teaser", ignoreCase = true) }
                 .thenByDescending { it.official }
                 .thenByDescending { it.size }
-        ).first()
-        return MediaVideo(
-            id = best.id,
-            key = best.key.trim(),
-            name = best.name.ifBlank { "Official Trailer" },
-            site = best.site,
-            type = best.type,
-            official = best.official,
-            publishedAt = best.publishedAt.orEmpty(),
         )
+            .map { video ->
+                MediaVideo(
+                    id = video.id,
+                    key = video.key.trim(),
+                    name = video.name.ifBlank { "Official Trailer" },
+                    site = video.site,
+                    type = video.type,
+                    official = video.official,
+                    publishedAt = video.publishedAt.orEmpty(),
+                )
+            }
+            .distinctBy { it.key }
     }
+
+    fun toBestYoutubeTrailer(): MediaVideo? = toYoutubeTrailerCandidates().firstOrNull()
 }
 
 @JsonClass(generateAdapter = true)

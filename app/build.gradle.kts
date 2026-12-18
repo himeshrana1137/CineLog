@@ -150,3 +150,16 @@ tasks.withType<Test> {
     events("passed", "failed", "skipped")
   }
 }
+
+configurations.configureEach {
+  resolutionStrategy.eachDependency {
+    if (requested.group == "androidx.lifecycle") {
+      useVersion(libs.versions.lifecycleRuntimeKtx.get())
+      because("Keep lifecycle at 2.8.7 to match Compose BOM 2024.09.00 and avoid runtime Compose 1.9.0 skew")
+    }
+    if (requested.group == "androidx.savedstate") {
+      useVersion("1.2.1")
+      because("Keep savedstate at 1.2.1 to match lifecycle 2.8.7 and Compose 1.7.x")
+    }
+  }
+}

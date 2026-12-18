@@ -43,10 +43,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Logout
-import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Bookmark
-import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
@@ -118,6 +115,11 @@ import coil.compose.AsyncImagePainter
 import coil.request.ImageRequest
 import coil.transform.CircleCropTransformation
 import com.example.R
+import android.os.Build
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import com.example.data.model.LanguageChipCount
 import com.example.data.model.MovieSummary
 import com.example.data.model.WatchProvidersRegion
@@ -130,6 +132,33 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+
+@Composable
+fun ConfigureDialogSystemBars(
+    darkIcons: Boolean = !CineTheme.extraColors.isDark,
+) {
+    val view = LocalView.current
+    DisposableEffect(view, darkIcons) {
+        val window = (view.parent as? DialogWindowProvider)?.window
+        if (window != null) {
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            @Suppress("DEPRECATION")
+            run {
+                window.statusBarColor = android.graphics.Color.TRANSPARENT
+                window.navigationBarColor = android.graphics.Color.TRANSPARENT
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                window.isStatusBarContrastEnforced = false
+                window.isNavigationBarContrastEnforced = false
+            }
+            WindowCompat.getInsetsController(window, window.decorView).apply {
+                isAppearanceLightStatusBars = darkIcons
+                isAppearanceLightNavigationBars = darkIcons
+            }
+        }
+        onDispose {}
+    }
+}
 
 @Composable
 fun OfflineModeBanner(
@@ -678,20 +707,15 @@ fun LanguageFilterRow(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DiscoverMovieCard(
     movie: MovieSummary,
     isWatched: Boolean,
-    isInWatchlist: Boolean,
     isToggling: Boolean,
-    isWatchlistToggling: Boolean,
     userRating: Int,
     providers: WatchProvidersRegion?,
     onCardClick: () -> Unit,
     onToggleWatched: () -> Unit,
-    onToggleWatchlist: () -> Unit,
-    onAddToList: (() -> Unit)? = null,
     compact: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
@@ -970,45 +994,6 @@ fun DiscoverMovieCard(
                                 }
                             }
                         }
-
-                        val watchlistLabel = if (isInWatchlist) {
-                            stringResource(R.string.in_watchlist)
-                        } else {
-                            stringResource(R.string.add_to_watchlist)
-                        }
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clickable(enabled = !isWatchlistToggling, onClick = onToggleWatchlist)
-                                .testTag("toggle_watchlist_button_${movie.uniqueKey}"),
-                        ) {
-                            Surface(
-                                color = if (isInWatchlist) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                                shape = RoundedCornerShape(8.dp),
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (isInWatchlist) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
-                                ),
-                                modifier = Modifier.size(34.dp),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    if (isWatchlistToggling) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(14.dp),
-                                            strokeWidth = 2.dp,
-                                        )
-                                    } else {
-                                        Icon(
-                                            imageVector = if (isInWatchlist) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                                            contentDescription = watchlistLabel,
-                                            tint = if (isInWatchlist) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(17.dp),
-                                        )
-                                    }
-                                }
-                            }
-                        }
                     }
                 }
             } else {
@@ -1071,99 +1056,6 @@ fun DiscoverMovieCard(
                                 maxLines = 1,
                                 softWrap = false,
                             )
-                        }
-                    }
-
-                    // Secondary compact icon buttons row (Watchlist + Add to list)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        val watchlistLabel = if (isInWatchlist) {
-                            stringResource(R.string.in_watchlist)
-                        } else {
-                            stringResource(R.string.add_to_watchlist)
-                        }
-                        TooltipBox(
-                            positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
-                            tooltip = { PlainTooltip { Text(watchlistLabel) } },
-                            state = rememberTooltipState(),
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .clickable(enabled = !isWatchlistToggling, onClick = onToggleWatchlist)
-                                    .testTag("toggle_watchlist_button_${movie.uniqueKey}"),
-                            ) {
-                                Surface(
-                                    color = if (isInWatchlist) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(
-                                        1.dp,
-                                        if (isInWatchlist) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
-                                    ),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(40.dp),
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        if (isWatchlistToggling) {
-                                            CircularProgressIndicator(
-                                                modifier = Modifier.size(16.dp),
-                                                strokeWidth = 2.dp,
-                                            )
-                                        } else {
-                                            Icon(
-                                                imageVector = if (isInWatchlist) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                                                contentDescription = watchlistLabel,
-                                                tint = if (isInWatchlist) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.size(19.dp),
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        if (onAddToList != null) {
-                            val addToListDesc = "Add ${movie.title} to custom list"
-                            TooltipBox(
-                                positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
-                                tooltip = { PlainTooltip { Text("Add to list") } },
-                                state = rememberTooltipState(),
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 48.dp)
-                                        .clickable(onClick = onAddToList)
-                                        .testTag("add_to_list_button_${movie.uniqueKey}"),
-                                ) {
-                                    Surface(
-                                        color = MaterialTheme.colorScheme.surfaceVariant,
-                                        shape = RoundedCornerShape(10.dp),
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(40.dp),
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                                                contentDescription = addToListDesc,
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.size(19.dp),
-                                            )
-                                        }
-                                    }
-                                }
-                            }
                         }
                     }
                 }
@@ -1533,14 +1425,11 @@ private fun CineComponentsDarkPreview() {
                             originalLanguage = "en",
                         ),
                         isWatched = true,
-                        isInWatchlist = false,
                         isToggling = false,
-                        isWatchlistToggling = false,
                         userRating = 5,
                         providers = null,
                         onCardClick = {},
                         onToggleWatched = {},
-                        onToggleWatchlist = {},
                         modifier = Modifier.weight(1f),
                     )
                     MovieSkeletonCard(modifier = Modifier.weight(1f))
@@ -1573,14 +1462,11 @@ private fun CineComponentsLightPreview() {
                             originalLanguage = "en",
                         ),
                         isWatched = true,
-                        isInWatchlist = false,
                         isToggling = false,
-                        isWatchlistToggling = false,
                         userRating = 5,
                         providers = null,
                         onCardClick = {},
                         onToggleWatched = {},
-                        onToggleWatchlist = {},
                         modifier = Modifier.weight(1f),
                     )
                     MovieSkeletonCard(modifier = Modifier.weight(1f))

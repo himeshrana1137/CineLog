@@ -153,8 +153,6 @@ class FirestoreSyncRetryTest : FirestoreEmulatorTestBase() {
             tmdbRepository = TmdbRepository(apiKeyProvider = { "" }),
             watchedRepository = watchedRepo,
             tvProgressRepository = tvRepo,
-            watchlistRepository = watchlistRepo,
-            customListRepository = listsRepo,
             settingsRepository = settingsRepo,
             networkMonitor = createOnlineNetworkMonitor(context),
             currentUserId = uid,
@@ -166,8 +164,6 @@ class FirestoreSyncRetryTest : FirestoreEmulatorTestBase() {
         )
 
         val watchedCollector = launch { viewModel.watchedState.collect { } }
-        val watchlistCollector = launch { viewModel.watchlistState.collect { } }
-        val listsCollector = launch { viewModel.customListsState.collect { } }
 
         try {
             // Wait for initial sync to load our seeded movie
@@ -178,8 +174,6 @@ class FirestoreSyncRetryTest : FirestoreEmulatorTestBase() {
             }
 
             val initialWatchedRetry = watchedRepo.retryTrigger.value
-            val initialWatchlistRetry = watchlistRepo.retryTrigger.value
-            val initialListsRetry = listsRepo.retryTrigger.value
             val initialSettingsRetry = settingsRepo.retryTrigger.value
 
             // Trigger manual Sync now
@@ -194,8 +188,6 @@ class FirestoreSyncRetryTest : FirestoreEmulatorTestBase() {
 
             assertEquals("Expected exactly 1 ID token refresh during syncNow", 1, tokenRefreshCalls.get())
             assertTrue(watchedRepo.retryTrigger.value > initialWatchedRetry)
-            assertTrue(watchlistRepo.retryTrigger.value > initialWatchlistRetry)
-            assertTrue(listsRepo.retryTrigger.value > initialListsRetry)
             assertTrue(settingsRepo.retryTrigger.value > initialSettingsRetry)
             assertNotNull("Expected lastSyncedAtMillis to be recorded", viewModel.lastSyncedAtMillis.value)
             assertFalse(viewModel.isSyncingLibrary.value)
@@ -207,8 +199,6 @@ class FirestoreSyncRetryTest : FirestoreEmulatorTestBase() {
             assertEquals("Keep this note untouched", persisted.note)
         } finally {
             watchedCollector.cancel()
-            watchlistCollector.cancel()
-            listsCollector.cancel()
             watchedRepo.removeFromWatched(550L, MediaType.MOVIE)
         }
     }
@@ -221,8 +211,6 @@ class FirestoreSyncRetryTest : FirestoreEmulatorTestBase() {
             tmdbRepository = TmdbRepository(apiKeyProvider = { "" }),
             watchedRepository = WatchedMovieRepository(firestore, auth),
             tvProgressRepository = TvProgressRepository(firestore, auth),
-            watchlistRepository = WatchlistRepository(firestore, auth),
-            customListRepository = CustomListRepository(firestore, auth),
             settingsRepository = UserSettingsRepository(db = firestore, auth = auth),
             networkMonitor = createOnlineNetworkMonitor(context),
             currentUserId = "missing_user",
@@ -251,8 +239,6 @@ class FirestoreSyncRetryTest : FirestoreEmulatorTestBase() {
             tmdbRepository = TmdbRepository(apiKeyProvider = { "" }),
             watchedRepository = WatchedMovieRepository(firestore, auth),
             tvProgressRepository = TvProgressRepository(firestore, auth),
-            watchlistRepository = WatchlistRepository(firestore, auth),
-            customListRepository = CustomListRepository(firestore, auth),
             settingsRepository = UserSettingsRepository(db = firestore, auth = auth),
             networkMonitor = createOnlineNetworkMonitor(context),
             currentUserId = uid,

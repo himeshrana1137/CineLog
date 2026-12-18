@@ -31,7 +31,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.AddReaction
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
@@ -87,12 +86,14 @@ import com.example.R
 import com.example.data.model.LanguageChipCount
 import com.example.data.model.QuickReaction
 import com.example.data.model.TvWatchStatus
+import com.example.data.model.WatchDiaryEntry
 import com.example.data.model.WatchedMovie
 import com.example.ui.WatchedFilterOption
 import com.example.ui.WatchedSortOption
 import com.example.ui.WatchedSubTab
 import com.example.ui.WatchedUiState
 import com.example.ui.components.CineEmptyState
+import com.example.ui.components.ConfigureDialogSystemBars
 import com.example.ui.components.LanguageFilterRow
 import com.example.ui.components.LibrarySyncErrorState
 import com.example.ui.components.MovieSkeletonCard
@@ -107,7 +108,7 @@ fun WatchedScreen(
     watchedSubTab: WatchedSubTab,
     diaryMonthYm: String,
     diarySelectedDate: String,
-    watchDiaryByDate: Map<String, List<WatchedMovie>>,
+    watchDiaryByDate: Map<String, List<WatchDiaryEntry>>,
     watchedState: WatchedUiState,
     filteredMovies: List<WatchedMovie>,
     languageChips: List<LanguageChipCount>,
@@ -128,8 +129,8 @@ fun WatchedScreen(
     onResetFilters: () -> Unit,
     onMovieClick: (WatchedMovie) -> Unit,
     onLogRewatch: (WatchedMovie) -> Unit,
+    onLogEpisodeRewatch: (tvId: Long, seasonNumber: Int, episodeNumber: Int) -> Unit,
     onQuickReact: (WatchedMovie, String) -> Unit,
-    onAddToList: (WatchedMovie) -> Unit,
     onShareCardClick: (WatchedMovie) -> Unit,
     onRemoveClick: (WatchedMovie) -> Unit,
     onExploreClick: () -> Unit,
@@ -149,7 +150,7 @@ fun WatchedScreen(
     }
 
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val listBottomPadding = 84.dp + navBarBottom
+    val listBottomPadding = 96.dp + navBarBottom
     val pullToRefreshState = rememberPullToRefreshState()
 
     PullToRefreshBox(
@@ -232,6 +233,7 @@ fun WatchedScreen(
                             onSelectDate = onSelectDiaryDate,
                             onMovieClick = onMovieClick,
                             onLogRewatch = onLogRewatch,
+                            onLogEpisodeRewatch = onLogEpisodeRewatch,
                             headerContent = {
                                 item(key = "diary_subtabs_row") {
                                     WatchedSubTabsAndFiltersRow(
@@ -424,7 +426,6 @@ fun WatchedScreen(
                                         onClick = { onMovieClick(movie) },
                                         onLogRewatch = { onLogRewatch(movie) },
                                         onQuickReact = { reactionKey -> onQuickReact(movie, reactionKey) },
-                                        onAddToList = { onAddToList(movie) },
                                         onShareCardClick = { onShareCardClick(movie) },
                                         onRemoveClick = { onRemoveClick(movie) },
                                     )
@@ -664,6 +665,7 @@ private fun WatchedFiltersBottomSheet(
         contentColor = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.testTag("watched_filters_sheet"),
     ) {
+        ConfigureDialogSystemBars()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -890,7 +892,6 @@ private fun WatchedMovieListCard(
     onClick: () -> Unit,
     onLogRewatch: () -> Unit,
     onQuickReact: (String) -> Unit,
-    onAddToList: () -> Unit,
     onShareCardClick: () -> Unit,
     onRemoveClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -1186,7 +1187,7 @@ private fun WatchedMovieListCard(
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
             Spacer(modifier = Modifier.height(2.dp))
 
-            // Single clean action row: Reaction Picker popup, Rewatch, Add to List, Share, Remove (all >= 48dp)
+            // Single clean action row: Reaction Picker popup, Rewatch, Share, Remove (all >= 48dp)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1273,20 +1274,6 @@ private fun WatchedMovieListCard(
                         imageVector = Icons.Rounded.Repeat,
                         contentDescription = "Watched again",
                         tint = CineTheme.extraColors.gold,
-                    )
-                }
-
-                IconButton(
-                    onClick = onAddToList,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .size(48.dp)
-                        .testTag("watched_add_to_list_${movie.uniqueKey}"),
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                        contentDescription = "Add to custom list",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
 

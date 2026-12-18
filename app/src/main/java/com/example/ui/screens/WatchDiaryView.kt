@@ -52,6 +52,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.data.model.WatchDiaryEntry
 import com.example.data.model.WatchedMovie
 import com.example.ui.theme.CineTheme
 import java.text.SimpleDateFormat
@@ -64,17 +65,18 @@ private val WEEKDAY_LABELS = listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "S
 fun WatchDiaryView(
     monthYm: String,
     selectedDate: String,
-    diaryByDate: Map<String, List<WatchedMovie>>,
+    diaryByDate: Map<String, List<WatchDiaryEntry>>,
     onChangeMonth: (Int) -> Unit,
     onSelectDate: (String) -> Unit,
     onMovieClick: (WatchedMovie) -> Unit,
     onLogRewatch: (WatchedMovie) -> Unit,
+    onLogEpisodeRewatch: (tvId: Long, seasonNumber: Int, episodeNumber: Int) -> Unit,
     headerContent: (LazyListScope.() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val calendarGrid = remember(monthYm) { buildCalendarCells(monthYm) }
     val monthHeaderLabel = remember(monthYm) { formatMonthYearTitle(monthYm) }
-    val moviesOnSelectedDate = diaryByDate[selectedDate].orEmpty()
+    val entriesOnSelectedDate = diaryByDate[selectedDate].orEmpty()
     val monthLogCount = remember(monthYm, diaryByDate) {
         diaryByDate.entries
             .filter { it.key.startsWith(monthYm) }
@@ -90,7 +92,7 @@ fun WatchDiaryView(
             start = 16.dp,
             end = 16.dp,
             top = 6.dp,
-            bottom = 84.dp + navBarBottom,
+            bottom = 96.dp + navBarBottom,
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -255,14 +257,14 @@ fun WatchDiaryView(
                     modifier = Modifier.size(18.dp),
                 )
                 Text(
-                    text = "${formatFullDateLabel(selectedDate)} (${moviesOnSelectedDate.size})",
+                    text = "${formatFullDateLabel(selectedDate)} (${entriesOnSelectedDate.size})",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onBackground,
                 )
             }
         }
 
-        if (moviesOnSelectedDate.isEmpty()) {
+        if (entriesOnSelectedDate.isEmpty()) {
             item {
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
@@ -280,9 +282,28 @@ fun WatchDiaryView(
             }
         } else {
             items(
-                items = moviesOnSelectedDate,
-                key = { "${selectedDate}_${it.uniqueKey}" },
-            ) { movie ->
+                items = entriesOnSelectedDate,
+                key = { "${selectedDate}_${it.entryKey}" },
+            ) { entry ->
+                val movie = entry.watchedMovie
+                val entryTitle = when (entry) {
+                    is WatchDiaryEntry.EpisodeEntry -> entry.displayTitle
+                    is WatchDiaryEntry.MovieEntry,
+                    is WatchDiaryEntry.LegacyTvEntry -> movie.title
+                }
+                val entrySubtitle = when (entry) {
+                    is WatchDiaryEntry.EpisodeEntry -> buildList {
+                        entry.episodeTitle?.takeIf { it.isNotBlank() }?.let { add(it) }
+                        if (entry.episodeRuntimeMinutes > 0) add("${entry.episodeRuntimeMinutes}m")
+                        if (isEmpty() && movie.releaseYear.isNotBlank()) add(movie.releaseYear)
+                    }.joinToString(" • ")
+                    is WatchDiaryEntry.MovieEntry,
+                    is WatchDiaryEntry.LegacyTvEntry -> buildString {
+                        append(movie.releaseYear)
+                        if (movie.runtime > 0) append(" • ${movie.runtime}m")
+                        append(" • Watched ${movie.watchCount} ${if (movie.watchCount == 1) "time" else "times"}")
+                    }
+                }
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
                     shape = MaterialTheme.shapes.medium,
@@ -291,7 +312,7 @@ fun WatchDiaryView(
                         .fillMaxWidth()
                         .clip(MaterialTheme.shapes.medium)
                         .clickable { onMovieClick(movie) }
-                        .testTag("diary_entry_${movie.uniqueKey}"),
+                        .testTag("diary_entry_${entry.entryKey}"),
                 ) {
                     Row(
                         modifier = Modifier
@@ -312,7 +333,7 @@ fun WatchDiaryView(
                             if (posterUrl != null) {
                                 AsyncImage(
                                     model = posterUrl,
-                                    contentDescription = movie.title,
+                                    contentDescription = entryTitle,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize(),
                                 )
@@ -330,21 +351,21 @@ fun WatchDiaryView(
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Text(
-                                text = movie.title,
+                                text = entryTitle,
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            Text(
-                                text = buildString {
-                                    append(movie.releaseYear)
-                                    if (movie.runtime > 0) append(" • ${movie.runtime}m")
-                                    append(" • Watched ${movie.watchCount} ${if (movie.watchCount == 1) "time" else "times"}")
-                                },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            if (entrySubtitle.isNotBlank()) {
+                                Text(
+                                    text = entrySubtitle,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                             if (movie.userRating > 0) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -366,12 +387,22 @@ fun WatchDiaryView(
                         }
 
                         Button(
-                            onClick = { onLogRewatch(movie) },
+                            onClick = {
+                                when (entry) {
+                                    is WatchDiaryEntry.EpisodeEntry -> onLogEpisodeRewatch(
+                                        movie.movieId,
+                                        entry.seasonNumber,
+                                        entry.episodeNumber,
+                                    )
+                                    is WatchDiaryEntry.MovieEntry,
+                                    is WatchDiaryEntry.LegacyTvEntry -> onLogRewatch(movie)
+                                }
+                            },
                             shape = RoundedCornerShape(10.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp),
                             modifier = Modifier
-                                .height(42.dp)
-                                .testTag("diary_rewatch_${movie.uniqueKey}"),
+                                .height(48.dp)
+                                .testTag("diary_rewatch_${entry.entryKey}"),
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Repeat,
@@ -383,6 +414,8 @@ fun WatchDiaryView(
                                 text = "+1",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
                             )
                         }
                     }

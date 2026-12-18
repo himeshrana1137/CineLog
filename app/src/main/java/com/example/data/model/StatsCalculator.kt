@@ -68,13 +68,34 @@ object StatsCalculator {
     fun computeStats(
         watched: List<WatchedMovie>,
         filter: StatsMediaFilter = StatsMediaFilter.ALL,
+        tvSeasonsByShowId: Map<Long, List<WatchedSeason>> = emptyMap(),
+        timeZone: java.util.TimeZone = java.util.TimeZone.getDefault(),
     ): CineStatsSummary {
         val scoped = filterItems(watched, filter)
         if (scoped.isEmpty()) return CineStatsSummary()
 
         val moviesCount = scoped.count { !it.isTv }
         val tvCount = scoped.count { it.isTv }
-        val totalWatchEvents = scoped.sumOf { it.watchCount }
+        val totalWatchEvents = scoped.sumOf { item ->
+            if (!item.isTv) {
+                item.watchCount
+            } else {
+                val seasons = tvSeasonsByShowId[item.movieId].orEmpty()
+                val (episodeDates, legacyDates) = EpisodeWatchDateUtils.collectTvWatchEventDates(
+                    item = item,
+                    seasons = seasons,
+                    timeZone = timeZone,
+                )
+                val combinedCount = episodeDates.size + legacyDates.size
+                if (combinedCount > 0) {
+                    combinedCount
+                } else if (item.status.isBlank()) {
+                    1
+                } else {
+                    0
+                }
+            }
+        }
 
         val totalMinutes = scoped.sumOf { item ->
             if (!item.isTv) {
@@ -146,7 +167,17 @@ object StatsCalculator {
             } else {
                 unknownYearCount += 1
             }
-            item.resolvedWatchDates.forEach { isoDate ->
+            val eventDates = if (!item.isTv) {
+                item.resolvedWatchDates
+            } else {
+                val (episodeDates, legacyDates) = EpisodeWatchDateUtils.collectTvWatchEventDates(
+                    item = item,
+                    seasons = tvSeasonsByShowId[item.movieId].orEmpty(),
+                    timeZone = timeZone,
+                )
+                episodeDates + legacyDates
+            }
+            eventDates.forEach { isoDate ->
                 if (isoDate.length >= 7) {
                     val ym = isoDate.take(7)
                     monthCounts[ym] = (monthCounts[ym] ?: 0) + 1

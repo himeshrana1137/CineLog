@@ -64,6 +64,7 @@ import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.example.data.model.MovieSummary
 import com.example.ui.ImportUiState
+import com.example.ui.components.ConfigureDialogSystemBars
 import com.example.ui.theme.CineTheme
 import com.example.util.ImportCandidateRow
 import kotlinx.coroutines.launch
@@ -73,8 +74,6 @@ fun ImportExportDialog(
     isOpen: Boolean,
     importUiState: ImportUiState,
     watchedCount: Int,
-    watchlistCount: Int,
-    customListsCount: Int,
     buildExportCsv: () -> String,
     buildExportJson: () -> String,
     onStartImportCsv: (String) -> Unit,
@@ -143,6 +142,7 @@ fun ImportExportDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
+        ConfigureDialogSystemBars()
         Surface(
             color = MaterialTheme.colorScheme.surface,
             shape = MaterialTheme.shapes.large,
@@ -200,7 +200,7 @@ fun ImportExportDialog(
                             color = MaterialTheme.colorScheme.primary,
                         )
                         Text(
-                            text = "$watchedCount watched • $watchlistCount watchlist • $customListsCount custom lists",
+                            text = "$watchedCount watched",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -256,7 +256,7 @@ fun ImportExportDialog(
                 when (importUiState) {
                     is ImportUiState.Idle -> {
                         Text(
-                            text = "Pick an IMDb ratings/watchlist CSV or Letterboxd watched/diary CSV. Titles are matched against TMDB so you can review and fix any unmatched rows before saving.",
+                            text = "Pick an IMDb CSV or Letterboxd watched/diary CSV. Titles are matched against TMDB so you can review and fix any unmatched rows before saving.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -426,7 +426,10 @@ fun ImportExportDialog(
         AlertDialog(
             onDismissRequest = { showPasteCsvDialog = false },
             containerColor = MaterialTheme.colorScheme.surface,
-            title = { Text("Paste CSV Contents") },
+            title = {
+                ConfigureDialogSystemBars()
+                Text("Paste CSV Contents")
+            },
             text = {
                 OutlinedTextField(
                     value = csvText,
@@ -588,7 +591,10 @@ private fun FixImportMatchDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
-        title = { Text("Match \"${row.sourceTitle}\"") },
+        title = {
+            ConfigureDialogSystemBars()
+            Text("Match \"${row.sourceTitle}\"")
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(

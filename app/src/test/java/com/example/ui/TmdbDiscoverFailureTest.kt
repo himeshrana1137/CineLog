@@ -19,13 +19,11 @@ import com.example.data.remote.TmdbTvDto
 import com.example.data.remote.TmdbTvSearchResponse
 import com.example.data.remote.TmdbVideosResponse
 import com.example.data.remote.TmdbWatchProvidersResponse
-import com.example.data.repository.CustomListRepository
 import com.example.data.repository.LoginPosterCache
 import com.example.data.repository.TmdbRepository
 import com.example.data.repository.TvProgressRepository
 import com.example.data.repository.UserSettingsRepository
 import com.example.data.repository.WatchedMovieRepository
-import com.example.data.repository.WatchlistRepository
 import com.example.util.NetworkMonitor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -243,8 +241,6 @@ class TmdbDiscoverFailureTest : FirestoreEmulatorTestBase() {
                     tmdbRepository = tmdbRepository,
                     watchedRepository = WatchedMovieRepository(firestore, auth),
                     tvProgressRepository = TvProgressRepository(firestore, auth),
-                    watchlistRepository = WatchlistRepository(firestore, auth),
-                    customListRepository = CustomListRepository(firestore, auth),
                     settingsRepository = UserSettingsRepository(db = firestore, auth = auth),
                     networkMonitor = NetworkMonitor(context),
                     currentUserId = "discover_test_uid",

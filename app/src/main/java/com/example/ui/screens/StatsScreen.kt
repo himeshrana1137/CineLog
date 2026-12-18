@@ -75,6 +75,7 @@ import com.example.data.model.StatsMediaFilter
 import com.example.data.model.WatchedMovie
 import com.example.ui.WatchedUiState
 import com.example.ui.components.CineEmptyState
+import com.example.ui.components.ConfigureDialogSystemBars
 import com.example.ui.components.GenreAnalyticsSection
 import com.example.ui.components.LibrarySyncErrorState
 import com.example.ui.theme.CineTheme
@@ -103,7 +104,7 @@ fun StatsScreen(
     modifier: Modifier = Modifier,
 ) {
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val listBottomPadding = 84.dp + navBarBottom
+    val listBottomPadding = 96.dp + navBarBottom
 
     if (watchedState is WatchedUiState.Error) {
         Box(
@@ -633,6 +634,7 @@ fun PersonWatchedMoviesSheet(
         containerColor = MaterialTheme.colorScheme.surface,
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
+        ConfigureDialogSystemBars()
         Column(
             modifier = Modifier
                 .fillMaxWidth()

@@ -116,6 +116,7 @@ data class WatchedMovie(
         get() {
             val cleanLog = watchLog.map { it.trim().take(10) }.filter { it.matches(ISO_DATE_REGEX) }
             if (cleanLog.isNotEmpty()) return cleanLog
+            if (isTv && status.isNotBlank()) return emptyList()
             val fallback = watchedAt?.toDate()?.let { date ->
                 SimpleDateFormat("yyyy-MM-dd", Locale.US).format(date)
             }
@@ -478,6 +479,7 @@ data class MovieDetails(
     val images: MediaImages = MediaImages(),
     val watchProvidersIN: WatchProvidersRegion? = null,
     val trailerVideo: MediaVideo? = null,
+    val trailerCandidates: List<MediaVideo> = emptyList(),
 ) {
     val isTv: Boolean
         get() = mediaType == MediaType.TV
