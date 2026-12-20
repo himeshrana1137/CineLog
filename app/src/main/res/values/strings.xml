@@ -69,4 +69,12 @@
     <string name="settings_theme_light">Light</string>
     <string name="settings_theme_dark">Dark</string>
     <string name="settings_theme_system_caption">System default follows your phone\'s theme</string>
+    <string name="settings_discover_region_title">DISCOVER REGION</string>
+    <string name="settings_discover_region_india">India</string>
+    <string name="settings_discover_region_worldwide">Worldwide</string>
+    <string name="settings_discover_region_caption">India shows regional cinema rows and passes region=IN and watch_region=IN to TMDB.</string>
+    <string name="discover_sort_by">Sort by</string>
+    <string name="discover_row_error">Could not load this row.</string>
+    <string name="discover_language_empty_title">No titles found</string>
+    <string name="discover_language_empty_subtitle">Try switching media filter, sort order, or language.</string>
 </resources>

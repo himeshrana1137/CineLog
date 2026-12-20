@@ -3,6 +3,10 @@ package com.example.data.repository
 import android.content.Context
 import android.util.Log
 import com.example.BuildConfig
+import com.example.data.model.DiscoverPageResult
+import com.example.data.model.DiscoverRegion
+import com.example.data.model.DiscoverRowId
+import com.example.data.model.DiscoverSortOption
 import com.example.data.model.MediaImages
 import com.example.data.model.MediaType
 import com.example.data.model.MediaVideo
@@ -36,6 +40,9 @@ import retrofit2.converter.moshi.MoshiConverterFactory
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
@@ -78,6 +85,13 @@ class TmdbRepository internal constructor(
     private val seasonEpisodesCache = ConcurrentHashMap<String, TvSeasonDetail>()
     private val _seasonCacheVersion = MutableStateFlow(0)
     val seasonCacheVersion: StateFlow<Int> = _seasonCacheVersion.asStateFlow()
+
+    private data class CachedDiscoverPage(
+        val result: DiscoverPageResult,
+        val cachedAtMillis: Long,
+    )
+
+    private val discoverResponseCache = ConcurrentHashMap<String, CachedDiscoverPage>()
 
     private fun sanitizeCredential(raw: String): String {
         var value = raw.trim()
@@ -243,6 +257,277 @@ class TmdbRepository internal constructor(
                     .sortedByDescending { it.popularity }
             }
         }
+
+    fun peekCachedIndiaDiscoverRow(rowId: DiscoverRowId): List<MovieSummary>? =
+        discoverResponseCache[indiaRowCacheKey(rowId)]?.result?.items
+
+    suspend fun getIndiaDiscoverRow(
+        rowId: DiscoverRowId,
+        forceRefresh: Boolean = false,
+    ): Result<List<MovieSummary>> {
+        val cacheKey = indiaRowCacheKey(rowId)
+        val now = System.currentTimeMillis()
+        if (!forceRefresh) {
+            val cached = discoverResponseCache[cacheKey]
+            if (cached != null && now - cached.cachedAtMillis < DISCOVER_CACHE_TTL_MS) {
+                return Result.success(cached.result.items)
+            }
+        }
+
+        val fetched = runTmdbCallWithFallback { credential, mode ->
+            val items = when (rowId) {
+                DiscoverRowId.TRENDING_IN_INDIA -> {
+                    val gte = formatDateOffset(daysDelta = -90)
+                    val lte = formatDateOffset(daysDelta = 30)
+                    when (mode) {
+                        AuthMode.API_KEY -> apiService.discoverMoviesFiltered(
+                            withOriginalLanguage = "hi",
+                            region = "IN",
+                            primaryReleaseDateGte = gte,
+                            primaryReleaseDateLte = lte,
+                            sortBy = "popularity.desc",
+                            voteCountGte = 5,
+                            page = 1,
+                            apiKey = credential,
+                        )
+                        AuthMode.BEARER_TOKEN -> apiService.discoverMoviesFiltered(
+                            withOriginalLanguage = "hi",
+                            region = "IN",
+                            primaryReleaseDateGte = gte,
+                            primaryReleaseDateLte = lte,
+                            sortBy = "popularity.desc",
+                            voteCountGte = 5,
+                            page = 1,
+                            bearerAuth = "Bearer $credential",
+                        )
+                    }.results.map { it.toSummary() }
+                }
+
+                DiscoverRowId.IN_THEATRES_IN_INDIA -> {
+                    val gte = formatDateOffset(daysDelta = -45)
+                    val lte = formatDateOffset(daysDelta = 7)
+                    when (mode) {
+                        AuthMode.API_KEY -> apiService.discoverMoviesFiltered(
+                            region = "IN",
+                            withReleaseType = "2|3",
+                            primaryReleaseDateGte = gte,
+                            primaryReleaseDateLte = lte,
+                            sortBy = "popularity.desc",
+                            page = 1,
+                            apiKey = credential,
+                        )
+                        AuthMode.BEARER_TOKEN -> apiService.discoverMoviesFiltered(
+                            region = "IN",
+                            withReleaseType = "2|3",
+                            primaryReleaseDateGte = gte,
+                            primaryReleaseDateLte = lte,
+                            sortBy = "popularity.desc",
+                            page = 1,
+                            bearerAuth = "Bearer $credential",
+                        )
+                    }.results.map { it.toSummary() }
+                }
+
+                DiscoverRowId.HINDI_SERIES_AND_SHOWS -> {
+                    val gte = formatDateOffset(yearsDelta = -2)
+                    when (mode) {
+                        AuthMode.API_KEY -> apiService.discoverTvShows(
+                            withOriginalLanguage = "hi",
+                            firstAirDateGte = gte,
+                            sortBy = "popularity.desc",
+                            page = 1,
+                            apiKey = credential,
+                        )
+                        AuthMode.BEARER_TOKEN -> apiService.discoverTvShows(
+                            withOriginalLanguage = "hi",
+                            firstAirDateGte = gte,
+                            sortBy = "popularity.desc",
+                            page = 1,
+                            bearerAuth = "Bearer $credential",
+                        )
+                    }.results.map { it.toSummary() }
+                }
+
+                DiscoverRowId.SOUTH_INDIAN_CINEMA -> {
+                    when (mode) {
+                        AuthMode.API_KEY -> apiService.discoverMoviesFiltered(
+                            withOriginalLanguage = "ta|te|ml|kn",
+                            region = "IN",
+                            sortBy = "popularity.desc",
+                            voteCountGte = 50,
+                            page = 1,
+                            apiKey = credential,
+                        )
+                        AuthMode.BEARER_TOKEN -> apiService.discoverMoviesFiltered(
+                            withOriginalLanguage = "ta|te|ml|kn",
+                            region = "IN",
+                            sortBy = "popularity.desc",
+                            voteCountGte = 50,
+                            page = 1,
+                            bearerAuth = "Bearer $credential",
+                        )
+                    }.results.map { it.toSummary() }
+                }
+
+                DiscoverRowId.GUJARATI -> {
+                    when (mode) {
+                        AuthMode.API_KEY -> apiService.discoverMoviesFiltered(
+                            withOriginalLanguage = "gu",
+                            region = "IN",
+                            sortBy = "popularity.desc",
+                            page = 1,
+                            apiKey = credential,
+                        )
+                        AuthMode.BEARER_TOKEN -> apiService.discoverMoviesFiltered(
+                            withOriginalLanguage = "gu",
+                            region = "IN",
+                            sortBy = "popularity.desc",
+                            page = 1,
+                            bearerAuth = "Bearer $credential",
+                        )
+                    }.results.map { it.toSummary() }
+                }
+
+                DiscoverRowId.POPULAR_ON_INDIAN_OTT -> {
+                    when (mode) {
+                        AuthMode.API_KEY -> apiService.discoverMoviesFiltered(
+                            watchRegion = "IN",
+                            withWatchMonetizationTypes = "flatrate",
+                            withWatchProviders = INDIAN_OTT_PROVIDER_IDS,
+                            sortBy = "popularity.desc",
+                            page = 1,
+                            apiKey = credential,
+                        )
+                        AuthMode.BEARER_TOKEN -> apiService.discoverMoviesFiltered(
+                            watchRegion = "IN",
+                            withWatchMonetizationTypes = "flatrate",
+                            withWatchProviders = INDIAN_OTT_PROVIDER_IDS,
+                            sortBy = "popularity.desc",
+                            page = 1,
+                            bearerAuth = "Bearer $credential",
+                        )
+                    }.results.map { it.toSummary() }
+                }
+            }
+            items.distinctBy { it.uniqueKey }.take(rowId.maxItems)
+        }
+
+        fetched.onSuccess { items ->
+            discoverResponseCache[cacheKey] = CachedDiscoverPage(
+                result = DiscoverPageResult(items = items, page = 1, totalPages = 1),
+                cachedAtMillis = System.currentTimeMillis(),
+            )
+        }
+        return fetched
+    }
+
+    suspend fun discoverByLanguage(
+        languageCode: String,
+        includeMovies: Boolean,
+        includeTv: Boolean,
+        sortOption: DiscoverSortOption,
+        discoverRegion: DiscoverRegion,
+        page: Int,
+        forceRefresh: Boolean = false,
+    ): Result<DiscoverPageResult> {
+        val normalizedLang = languageCode.trim().lowercase(Locale.US)
+        val safePage = page.coerceAtLeast(1)
+        val regionCode = discoverRegion.regionCode
+        val cacheKey = "lang_${normalizedLang}_m${includeMovies}_t${includeTv}_${sortOption.key}_${discoverRegion.key}_p$safePage"
+        val now = System.currentTimeMillis()
+        if (!forceRefresh) {
+            val cached = discoverResponseCache[cacheKey]
+            if (cached != null && now - cached.cachedAtMillis < DISCOVER_CACHE_TTL_MS) {
+                return Result.success(cached.result)
+            }
+        }
+
+        val todayStr = if (sortOption == DiscoverSortOption.NEWEST) formatDateOffset() else null
+
+        val fetched = runTmdbCallWithFallback { credential, mode ->
+            coroutineScope {
+                val moviesDeferred = if (includeMovies) {
+                    async {
+                        val response = when (mode) {
+                            AuthMode.API_KEY -> apiService.discoverMoviesFiltered(
+                                withOriginalLanguage = normalizedLang,
+                                region = regionCode,
+                                primaryReleaseDateLte = todayStr,
+                                sortBy = sortOption.movieSortBy,
+                                voteCountGte = sortOption.minVoteCount,
+                                page = safePage,
+                                apiKey = credential,
+                            )
+                            AuthMode.BEARER_TOKEN -> apiService.discoverMoviesFiltered(
+                                withOriginalLanguage = normalizedLang,
+                                region = regionCode,
+                                primaryReleaseDateLte = todayStr,
+                                sortBy = sortOption.movieSortBy,
+                                voteCountGte = sortOption.minVoteCount,
+                                page = safePage,
+                                bearerAuth = "Bearer $credential",
+                            )
+                        }
+                        response.results.map { it.toSummary() } to response.totalPages.coerceAtLeast(1)
+                    }
+                } else null
+
+                val tvDeferred = if (includeTv) {
+                    async {
+                        val response = when (mode) {
+                            AuthMode.API_KEY -> apiService.discoverTvShows(
+                                withOriginalLanguage = normalizedLang,
+                                watchRegion = regionCode,
+                                firstAirDateLte = todayStr,
+                                sortBy = sortOption.tvSortBy,
+                                voteCountGte = sortOption.minVoteCount,
+                                page = safePage,
+                                apiKey = credential,
+                            )
+                            AuthMode.BEARER_TOKEN -> apiService.discoverTvShows(
+                                withOriginalLanguage = normalizedLang,
+                                watchRegion = regionCode,
+                                firstAirDateLte = todayStr,
+                                sortBy = sortOption.tvSortBy,
+                                voteCountGte = sortOption.minVoteCount,
+                                page = safePage,
+                                bearerAuth = "Bearer $credential",
+                            )
+                        }
+                        response.results.map { it.toSummary() } to response.totalPages.coerceAtLeast(1)
+                    }
+                } else null
+
+                val moviePair = moviesDeferred?.await()
+                val tvPair = tvDeferred?.await()
+                val combined = (moviePair?.first.orEmpty() + tvPair?.first.orEmpty())
+                    .distinctBy { it.uniqueKey }
+                val sorted = when (sortOption) {
+                    DiscoverSortOption.POPULAR -> combined.sortedByDescending { it.popularity }
+                    DiscoverSortOption.NEWEST -> combined.sortedByDescending { it.releaseDate }
+                    DiscoverSortOption.TOP_RATED -> combined.sortedByDescending { it.rating }
+                }
+                val maxTotalPages = maxOf(
+                    moviePair?.second ?: 0,
+                    tvPair?.second ?: 0,
+                    1,
+                ).coerceAtMost(TMDB_MAX_DISCOVER_PAGES)
+                DiscoverPageResult(
+                    items = sorted,
+                    page = safePage,
+                    totalPages = maxTotalPages,
+                )
+            }
+        }
+
+        fetched.onSuccess { pageResult ->
+            discoverResponseCache[cacheKey] = CachedDiscoverPage(
+                result = pageResult,
+                cachedAtMillis = System.currentTimeMillis(),
+            )
+        }
+        return fetched
+    }
 
     suspend fun getTrendingPostersForLogin(
         posterWidth: String = defaultPosterWidth(DEFAULT_LOGIN_BACKGROUND_STYLE),
@@ -875,6 +1160,22 @@ class TmdbRepository internal constructor(
         private const val WALL_MIN_MARVEL_THRESHOLD = 9
         internal val DEFAULT_RETRY_DELAYS_MS: List<Long> = listOf(250L, 500L)
         internal const val DEFAULT_OVERALL_TIMEOUT_MS: Long = 10_000L
+        internal const val DISCOVER_CACHE_TTL_MS: Long = 6L * 60L * 60L * 1000L
+        internal const val INDIAN_OTT_PROVIDER_IDS: String = "8|119|122"
+        private const val TMDB_MAX_DISCOVER_PAGES: Int = 500
+
+        private fun indiaRowCacheKey(rowId: DiscoverRowId): String = "india_row_${rowId.key}"
+
+        private fun formatDateOffset(daysDelta: Int = 0, yearsDelta: Int = 0): String {
+            val calendar = Calendar.getInstance()
+            if (yearsDelta != 0) {
+                calendar.add(Calendar.YEAR, yearsDelta)
+            }
+            if (daysDelta != 0) {
+                calendar.add(Calendar.DAY_OF_YEAR, daysDelta)
+            }
+            return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(calendar.time)
+        }
 
         internal fun defaultPosterCount(style: LoginBackgroundStyle): Int = when (style) {
             LoginBackgroundStyle.SLIDESHOW -> SLIDESHOW_POSTER_TARGET_COUNT

@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -60,10 +61,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -76,6 +79,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.model.DiscoverLanguages
+import com.example.data.model.DiscoverRegion
+import com.example.data.model.DiscoverRowId
+import com.example.data.model.DiscoverRowState
+import com.example.data.model.DiscoverSortOption
+import com.example.data.model.LanguageBrowseState
 import com.example.data.model.LanguageChipCount
 import com.example.data.model.MovieSummary
 import com.example.data.model.WatchProvidersRegion
@@ -107,25 +116,327 @@ fun DiscoverScreen(
     onMovieClick: (MovieSummary) -> Unit,
     onToggleWatched: (MovieSummary) -> Unit,
     onRetry: () -> Unit,
+    discoverRegion: DiscoverRegion = DiscoverRegion.INDIA,
+    indiaRowStates: Map<DiscoverRowId, DiscoverRowState> = emptyMap(),
+    onLoadIndiaRow: (DiscoverRowId) -> Unit = {},
+    onRetryIndiaRow: (DiscoverRowId) -> Unit = {},
+    selectedSortOption: DiscoverSortOption = DiscoverSortOption.POPULAR,
+    onSortOptionSelected: (DiscoverSortOption) -> Unit = {},
+    languageBrowseState: LanguageBrowseState = LanguageBrowseState(),
+    onLoadNextLanguagePage: () -> Unit = {},
+    onRetryLanguageBrowse: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var showLanguageSheet by remember { mutableStateOf(false) }
 
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val listBottomPadding = 96.dp + navBarBottom
-    val totalResultsCount = (discoverState as? DiscoverUiState.Success)?.movies?.size ?: 0
-    val selectedLanguageLabel = remember(selectedLanguage, languageChips) {
-        if (selectedLanguage == "all") {
-            "Language"
-        } else {
-            languageChips.firstOrNull {
-                it.code.equals(selectedLanguage, ignoreCase = true)
-            }?.label ?: selectedLanguage.uppercase()
-        }
+    val trimmedQuery = searchQuery.trim()
+    val isLanguageBrowseMode = trimmedQuery.isEmpty() &&
+        !selectedLanguage.equals(DiscoverLanguages.ALL, ignoreCase = true)
+    val isIndiaHomeMode = trimmedQuery.isEmpty() &&
+        selectedLanguage.equals(DiscoverLanguages.ALL, ignoreCase = true) &&
+        discoverRegion == DiscoverRegion.INDIA
+
+    val selectedLanguageLabel = remember(selectedLanguage) {
+        DiscoverLanguages.labelFor(selectedLanguage)
     }
 
     Box(modifier = modifier.fillMaxSize()) {
-        when (discoverState) {
+        if (isLanguageBrowseMode) {
+            val gridState = rememberLazyGridState()
+            LaunchedEffect(
+                gridState,
+                languageBrowseState.items.size,
+                languageBrowseState.hasMore,
+                languageBrowseState.isLoadingMore,
+            ) {
+                snapshotFlow {
+                    val lastVisible = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                    val total = gridState.layoutInfo.totalItemsCount
+                    lastVisible to total
+                }.collect { (lastVisible, total) ->
+                    if (total > 0 && lastVisible >= total - 4 &&
+                        languageBrowseState.hasMore &&
+                        !languageBrowseState.isLoadingInitial &&
+                        !languageBrowseState.isLoadingMore
+                    ) {
+                        onLoadNextLanguagePage()
+                    }
+                }
+            }
+
+            val mediaSuffix = when (selectedMediaFilter) {
+                DiscoverMediaFilter.ALL -> ""
+                DiscoverMediaFilter.MOVIES -> " MOVIES"
+                DiscoverMediaFilter.TV_SHOWS -> " TV SHOWS"
+            }
+            val browseHeader = "${selectedLanguageLabel.uppercase()}$mediaSuffix • ${selectedSortOption.label.uppercase()}"
+
+            LazyVerticalGrid(
+                state = gridState,
+                columns = GridCells.Fixed(columnsCount),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 4.dp,
+                    bottom = listBottomPadding,
+                ),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("discover_language_grid"),
+            ) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "discover_filters_row") {
+                    DiscoverMergedFilterRow(
+                        selectedMediaFilter = selectedMediaFilter,
+                        onMediaFilterSelected = onMediaFilterSelected,
+                        selectedLanguage = selectedLanguage,
+                        selectedLanguageLabel = selectedLanguageLabel,
+                        hasLanguages = true,
+                        onOpenLanguagePicker = { showLanguageSheet = true },
+                    )
+                }
+                item(span = { GridItemSpan(maxLineSpan) }, key = "discover_language_chips") {
+                    DiscoverLanguageChipsBar(
+                        selectedLanguage = selectedLanguage,
+                        onLanguageSelected = onLanguageSelected,
+                    )
+                }
+                item(span = { GridItemSpan(maxLineSpan) }, key = "discover_sort_row") {
+                    DiscoverSortRow(
+                        selectedSortOption = selectedSortOption,
+                        onSortOptionSelected = onSortOptionSelected,
+                    )
+                }
+                item(span = { GridItemSpan(maxLineSpan) }, key = "language_browse_header") {
+                    DiscoverSectionHeader(
+                        title = browseHeader,
+                        icon = Icons.Rounded.Language,
+                        iconTint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+
+                when {
+                    languageBrowseState.isLoadingInitial -> {
+                        items(6) {
+                            MovieSkeletonCard()
+                        }
+                    }
+
+                    languageBrowseState.errorMessage != null && languageBrowseState.items.isEmpty() -> {
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "language_browse_error") {
+                            DiscoverErrorCard(
+                                message = if (languageBrowseState.isMissingApiKey) {
+                                    stringResource(R.string.tmdb_key_banner_title)
+                                } else {
+                                    languageBrowseState.errorMessage
+                                },
+                                isMissingApiKey = languageBrowseState.isMissingApiKey,
+                                isRetrying = false,
+                                technicalDetails = if (languageBrowseState.isMissingApiKey) {
+                                    stringResource(R.string.tmdb_key_banner_body)
+                                } else {
+                                    ""
+                                },
+                                onRetry = onRetryLanguageBrowse,
+                            )
+                        }
+                    }
+
+                    languageBrowseState.items.isEmpty() -> {
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "language_browse_empty") {
+                            CineEmptyState(
+                                title = stringResource(R.string.discover_language_empty_title),
+                                subtitle = stringResource(R.string.discover_language_empty_subtitle),
+                                actionLabel = "Show All Languages",
+                                onActionClick = { onLanguageSelected(DiscoverLanguages.ALL) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 24.dp),
+                            )
+                        }
+                    }
+
+                    else -> {
+                        items(
+                            items = languageBrowseState.items,
+                            key = { "lang_${it.uniqueKey}" },
+                        ) { movie ->
+                            val watchedEntry = watchedMap[movie.uniqueKey]
+                            DiscoverMovieCard(
+                                movie = movie,
+                                isWatched = watchedEntry != null,
+                                isToggling = pendingToggleKeys.contains(movie.uniqueKey),
+                                userRating = watchedEntry?.userRating ?: 0,
+                                providers = watchProvidersCache[movie.uniqueKey],
+                                onCardClick = { onMovieClick(movie) },
+                                onToggleWatched = { onToggleWatched(movie) },
+                            )
+                        }
+
+                        if (languageBrowseState.isLoadingMore) {
+                            item(span = { GridItemSpan(maxLineSpan) }, key = "language_loading_more") {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 16.dp)
+                                        .testTag("discover_language_loading_more"),
+                                ) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(26.dp),
+                                        strokeWidth = 2.5.dp,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                            }
+                        } else if (languageBrowseState.errorMessage != null) {
+                            item(span = { GridItemSpan(maxLineSpan) }, key = "language_more_error") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = languageBrowseState.errorMessage,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    TextButton(
+                                        onClick = onRetryLanguageBrowse,
+                                        modifier = Modifier.heightIn(min = 48.dp),
+                                    ) {
+                                        Text(stringResource(R.string.discover_retry_button))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else if (isIndiaHomeMode) {
+            val trendingHeader = when (selectedMediaFilter) {
+                DiscoverMediaFilter.ALL -> stringResource(R.string.trending_all_week)
+                DiscoverMediaFilter.MOVIES -> stringResource(R.string.trending_this_week)
+                DiscoverMediaFilter.TV_SHOWS -> stringResource(R.string.trending_tv_week)
+            }
+            val isMissingKeyError = discoverState is DiscoverUiState.Error && discoverState.isMissingApiKey
+
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("discover_india_home_list"),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 4.dp,
+                    bottom = listBottomPadding,
+                ),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                item(key = "discover_filters_row") {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        DiscoverMergedFilterRow(
+                            selectedMediaFilter = selectedMediaFilter,
+                            onMediaFilterSelected = onMediaFilterSelected,
+                            selectedLanguage = selectedLanguage,
+                            selectedLanguageLabel = selectedLanguageLabel,
+                            hasLanguages = true,
+                            onOpenLanguagePicker = { showLanguageSheet = true },
+                        )
+                        DiscoverLanguageChipsBar(
+                            selectedLanguage = selectedLanguage,
+                            onLanguageSelected = onLanguageSelected,
+                        )
+                    }
+                }
+
+                if (discoverState is DiscoverUiState.Success && discoverState.isOfflineData) {
+                    item(key = "discover_offline_data_banner") {
+                        DiscoverOfflineDataBanner(
+                            isRetrying = discoverState.isRetrying,
+                            onRetry = onRetry,
+                        )
+                    }
+                }
+
+                // Existing Trending row first
+                item(key = "discover_trending_row") {
+                    when (discoverState) {
+                        is DiscoverUiState.Loading -> {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                DiscoverSectionHeader(
+                                    title = trendingHeader,
+                                    icon = Icons.AutoMirrored.Rounded.TrendingUp,
+                                    iconTint = MaterialTheme.colorScheme.primary,
+                                )
+                                CompactSkeletonRow()
+                            }
+                        }
+
+                        is DiscoverUiState.Error -> {
+                            DiscoverErrorCard(
+                                message = if (discoverState.isMissingApiKey) {
+                                    stringResource(R.string.tmdb_key_banner_title)
+                                } else {
+                                    stringResource(R.string.discover_error_message)
+                                },
+                                isMissingApiKey = discoverState.isMissingApiKey,
+                                isRetrying = discoverState.isRetrying,
+                                technicalDetails = if (discoverState.isMissingApiKey) {
+                                    stringResource(R.string.tmdb_key_banner_body)
+                                } else {
+                                    discoverState.technicalDetails
+                                },
+                                onRetry = onRetry,
+                            )
+                        }
+
+                        is DiscoverUiState.Success -> {
+                            if (filteredMovies.isNotEmpty()) {
+                                DiscoverHorizontalMoviesRow(
+                                    title = trendingHeader,
+                                    icon = Icons.AutoMirrored.Rounded.TrendingUp,
+                                    items = filteredMovies,
+                                    watchedMap = watchedMap,
+                                    watchProvidersCache = watchProvidersCache,
+                                    pendingToggleKeys = pendingToggleKeys,
+                                    onMovieClick = onMovieClick,
+                                    onToggleWatched = onToggleWatched,
+                                    testTag = "trending_row",
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // India-focused horizontal rows right after Trending (lazy-loaded on scroll)
+                if (!isMissingKeyError) {
+                    items(
+                        items = DiscoverRowId.entries,
+                        key = { "india_row_${it.key}" },
+                    ) { rowId ->
+                        IndiaDiscoverRowSection(
+                            rowId = rowId,
+                            state = indiaRowStates[rowId] ?: DiscoverRowState.Idle,
+                            watchedMap = watchedMap,
+                            watchProvidersCache = watchProvidersCache,
+                            pendingToggleKeys = pendingToggleKeys,
+                            onAppear = onLoadIndiaRow,
+                            onRetry = onRetryIndiaRow,
+                            onMovieClick = onMovieClick,
+                            onToggleWatched = onToggleWatched,
+                        )
+                    }
+                }
+            }
+        } else when (discoverState) {
             is DiscoverUiState.Loading -> {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(columnsCount),
@@ -145,9 +456,17 @@ fun DiscoverScreen(
                             onMediaFilterSelected = onMediaFilterSelected,
                             selectedLanguage = selectedLanguage,
                             selectedLanguageLabel = selectedLanguageLabel,
-                            hasLanguages = languageChips.isNotEmpty(),
+                            hasLanguages = true,
                             onOpenLanguagePicker = { showLanguageSheet = true },
                         )
+                    }
+                    if (trimmedQuery.isEmpty()) {
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "discover_language_chips") {
+                            DiscoverLanguageChipsBar(
+                                selectedLanguage = selectedLanguage,
+                                onLanguageSelected = onLanguageSelected,
+                            )
+                        }
                     }
                     items(6) {
                         MovieSkeletonCard()
@@ -174,9 +493,17 @@ fun DiscoverScreen(
                             onMediaFilterSelected = onMediaFilterSelected,
                             selectedLanguage = selectedLanguage,
                             selectedLanguageLabel = selectedLanguageLabel,
-                            hasLanguages = languageChips.isNotEmpty(),
+                            hasLanguages = true,
                             onOpenLanguagePicker = { showLanguageSheet = true },
                         )
+                    }
+                    if (trimmedQuery.isEmpty()) {
+                        item(key = "discover_language_chips") {
+                            DiscoverLanguageChipsBar(
+                                selectedLanguage = selectedLanguage,
+                                onLanguageSelected = onLanguageSelected,
+                            )
+                        }
                     }
                     item(key = "discover_error_card_item") {
                         Surface(
@@ -408,9 +735,17 @@ fun DiscoverScreen(
                                 onMediaFilterSelected = onMediaFilterSelected,
                                 selectedLanguage = selectedLanguage,
                                 selectedLanguageLabel = selectedLanguageLabel,
-                                hasLanguages = languageChips.isNotEmpty(),
+                                hasLanguages = true,
                                 onOpenLanguagePicker = { showLanguageSheet = true },
                             )
+                        }
+                        if (trimmedQuery.isEmpty()) {
+                            item(span = { GridItemSpan(maxLineSpan) }, key = "discover_language_chips") {
+                                DiscoverLanguageChipsBar(
+                                    selectedLanguage = selectedLanguage,
+                                    onLanguageSelected = onLanguageSelected,
+                                )
+                            }
                         }
 
                         if (discoverState.isOfflineData) {
@@ -495,8 +830,6 @@ fun DiscoverScreen(
 
     if (showLanguageSheet) {
         DiscoverLanguagePickerSheet(
-            languageChips = languageChips,
-            totalCount = totalResultsCount,
             selectedLanguage = selectedLanguage,
             onLanguageSelected = { code ->
                 onLanguageSelected(code)
@@ -504,6 +837,142 @@ fun DiscoverScreen(
             },
             onDismiss = { showLanguageSheet = false },
         )
+    }
+}
+
+@Composable
+private fun DiscoverErrorCard(
+    message: String,
+    isMissingApiKey: Boolean,
+    isRetrying: Boolean,
+    technicalDetails: String,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var showDetails by remember(technicalDetails) { mutableStateOf(false) }
+    Surface(
+        color = if (isMissingApiKey) {
+            MaterialTheme.colorScheme.surfaceVariant
+        } else {
+            MaterialTheme.colorScheme.errorContainer
+        },
+        shape = MaterialTheme.shapes.large,
+        border = BorderStroke(
+            1.dp,
+            if (isMissingApiKey) CineTheme.extraColors.warning.copy(alpha = 0.5f)
+            else MaterialTheme.colorScheme.error.copy(alpha = 0.5f),
+        ),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("discover_error_card"),
+    ) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = if (isMissingApiKey) Icons.Rounded.Key else Icons.Rounded.WarningAmber,
+                    contentDescription = null,
+                    tint = if (isMissingApiKey) CineTheme.extraColors.warning else MaterialTheme.colorScheme.error,
+                )
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            if (isMissingApiKey && technicalDetails.isNotBlank()) {
+                Text(
+                    text = technicalDetails,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(modifier = Modifier.height(2.dp))
+            Button(
+                onClick = onRetry,
+                enabled = !isRetrying,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("retry_discover_button"),
+            ) {
+                if (isRetrying) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.discover_retrying_button),
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.discover_retry_button),
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+            if (!isMissingApiKey && technicalDetails.isNotBlank()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { showDetails = !showDetails }
+                        .padding(horizontal = 4.dp)
+                        .testTag("discover_error_details_toggle"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.sync_details_toggle),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Icon(
+                        imageVector = if (showDetails) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = if (showDetails) "Hide details" else "Show details",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                AnimatedVisibility(visible = showDetails) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = technicalDetails,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .padding(12.dp)
+                                .testTag("discover_error_details_text"),
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -621,8 +1090,6 @@ private fun DiscoverMergedFilterRow(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DiscoverLanguagePickerSheet(
-    languageChips: List<LanguageChipCount>,
-    totalCount: Int,
     selectedLanguage: String,
     onLanguageSelected: (String) -> Unit,
     onDismiss: () -> Unit,
@@ -659,7 +1126,7 @@ private fun DiscoverLanguagePickerSheet(
                         tint = MaterialTheme.colorScheme.primary,
                     )
                     Text(
-                        text = "Filter by Language",
+                        text = "Browse by Language",
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                         fontWeight = FontWeight.Bold,
@@ -683,23 +1150,23 @@ private fun DiscoverLanguagePickerSheet(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 item(key = "lang_all") {
-                    val isSelected = selectedLanguage == "all"
+                    val isSelected = selectedLanguage.equals(DiscoverLanguages.ALL, ignoreCase = true)
                     LanguagePickerRowItem(
                         label = "All Languages",
-                        count = totalCount,
+                        count = 0,
                         isSelected = isSelected,
-                        onClick = { onLanguageSelected("all") },
+                        onClick = { onLanguageSelected(DiscoverLanguages.ALL) },
                         testTag = "discover_lang_all",
                     )
                 }
-                items(languageChips, key = { it.code }) { item ->
+                items(DiscoverLanguages.SELECTABLE_OPTIONS, key = { it.code }) { item ->
                     val isSelected = selectedLanguage.equals(item.code, ignoreCase = true)
                     LanguagePickerRowItem(
                         label = item.label,
-                        count = item.count,
+                        count = 0,
                         isSelected = isSelected,
                         onClick = {
-                            onLanguageSelected(if (isSelected) "all" else item.code)
+                            onLanguageSelected(if (isSelected) DiscoverLanguages.ALL else item.code)
                         },
                         testTag = "discover_lang_${item.code}",
                     )

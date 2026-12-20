@@ -186,6 +186,10 @@ fun MainCinemaScreen(
     val discoverMediaFilter by viewModel.discoverMediaFilter.collectAsStateWithLifecycle()
     val discoverLanguageFilter by viewModel.discoverLanguageFilter.collectAsStateWithLifecycle()
     val discoverLanguageChips by viewModel.discoverLanguageChips.collectAsStateWithLifecycle()
+    val discoverSortOption by viewModel.discoverSortOption.collectAsStateWithLifecycle()
+    val discoverRegion by viewModel.discoverRegion.collectAsStateWithLifecycle()
+    val indiaRowStates by viewModel.indiaRowStates.collectAsStateWithLifecycle()
+    val languageBrowseState by viewModel.languageBrowseState.collectAsStateWithLifecycle()
     val discoverState by viewModel.discoverState.collectAsStateWithLifecycle()
     val filteredDiscoverMovies by viewModel.filteredDiscoverMovies.collectAsStateWithLifecycle()
     val watchedState by viewModel.watchedState.collectAsStateWithLifecycle()
@@ -471,6 +475,15 @@ fun MainCinemaScreen(
                                 onMovieClick = viewModel::openMovieDetails,
                                 onToggleWatched = viewModel::toggleWatched,
                                 onRetry = viewModel::retryDiscover,
+                                discoverRegion = discoverRegion,
+                                indiaRowStates = indiaRowStates,
+                                onLoadIndiaRow = viewModel::loadIndiaRowIfNeeded,
+                                onRetryIndiaRow = viewModel::retryIndiaRow,
+                                selectedSortOption = discoverSortOption,
+                                onSortOptionSelected = viewModel::onDiscoverSortOptionSelected,
+                                languageBrowseState = languageBrowseState,
+                                onLoadNextLanguagePage = viewModel::loadNextLanguagePage,
+                                onRetryLanguageBrowse = viewModel::retryLanguageBrowse,
                             )
                         }
 
@@ -557,9 +570,11 @@ fun MainCinemaScreen(
                                 userPhotoUrl = photoUrl,
                                 isOnline = isOnline,
                                 themeMode = themeMode,
+                                discoverRegion = discoverRegion,
                                 itemsMissingMetadataCount = statsSummary.itemsMissingMetadataCount,
                                 migrationState = migrationState,
                                 onSelectThemeMode = viewModel::setThemeMode,
+                                onSelectDiscoverRegion = viewModel::setDiscoverRegion,
                                 onRunMigration = viewModel::runOldDataMigration,
                                 onOpenImportExport = viewModel::openImportExportDialog,
                                 onClearImageCache = {

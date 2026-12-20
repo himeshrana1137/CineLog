@@ -36,6 +36,42 @@ interface TmdbApiService {
         @Header("Authorization") bearerAuth: String? = null,
     ): TmdbSearchResponse
 
+    @GET("discover/movie")
+    suspend fun discoverMoviesFiltered(
+        @Query("with_original_language") withOriginalLanguage: String? = null,
+        @Query("region") region: String? = null,
+        @Query("watch_region") watchRegion: String? = null,
+        @Query("with_watch_providers") withWatchProviders: String? = null,
+        @Query("with_watch_monetization_types") withWatchMonetizationTypes: String? = null,
+        @Query("with_release_type") withReleaseType: String? = null,
+        @Query("primary_release_date.gte") primaryReleaseDateGte: String? = null,
+        @Query("primary_release_date.lte") primaryReleaseDateLte: String? = null,
+        @Query("sort_by") sortBy: String = "popularity.desc",
+        @Query("vote_count.gte") voteCountGte: Int? = null,
+        @Query("page") page: Int = 1,
+        @Query("include_adult") includeAdult: Boolean = false,
+        @Query("language") language: String = "en-US",
+        @Query("api_key") apiKey: String? = null,
+        @Header("Authorization") bearerAuth: String? = null,
+    ): TmdbSearchResponse
+
+    @GET("discover/tv")
+    suspend fun discoverTvShows(
+        @Query("with_original_language") withOriginalLanguage: String? = null,
+        @Query("watch_region") watchRegion: String? = null,
+        @Query("with_watch_providers") withWatchProviders: String? = null,
+        @Query("with_watch_monetization_types") withWatchMonetizationTypes: String? = null,
+        @Query("first_air_date.gte") firstAirDateGte: String? = null,
+        @Query("first_air_date.lte") firstAirDateLte: String? = null,
+        @Query("sort_by") sortBy: String = "popularity.desc",
+        @Query("vote_count.gte") voteCountGte: Int? = null,
+        @Query("page") page: Int = 1,
+        @Query("include_adult") includeAdult: Boolean = false,
+        @Query("language") language: String = "en-US",
+        @Query("api_key") apiKey: String? = null,
+        @Header("Authorization") bearerAuth: String? = null,
+    ): TmdbTvSearchResponse
+
     @GET("movie/{movie_id}")
     suspend fun getMovieDetails(
         @Path("movie_id") movieId: Long,

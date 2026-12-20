@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ImportExport
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.NetworkCheck
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.SettingsBrightness
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.Button
@@ -61,6 +62,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.model.DiscoverRegion
 import com.example.ui.ConnectionCheckUiState
 import com.example.ui.ConnectionTargetStatus
 import com.example.ui.MigrationProgressState
@@ -77,9 +79,11 @@ fun SettingsScreen(
     userPhotoUrl: String? = null,
     isOnline: Boolean,
     themeMode: ThemeMode = ThemeMode.DARK,
+    discoverRegion: DiscoverRegion = DiscoverRegion.INDIA,
     itemsMissingMetadataCount: Int,
     migrationState: MigrationProgressState,
     onSelectThemeMode: (ThemeMode) -> Unit = {},
+    onSelectDiscoverRegion: (DiscoverRegion) -> Unit = {},
     onRunMigration: () -> Unit,
     onOpenImportExport: () -> Unit,
     onClearImageCache: () -> Unit,
@@ -103,6 +107,14 @@ fun SettingsScreen(
             AppearanceSettingsCard(
                 selectedMode = themeMode,
                 onSelectMode = onSelectThemeMode,
+            )
+        }
+
+        // 0b. Discover Region (India default / Worldwide)
+        item {
+            DiscoverRegionSettingsCard(
+                selectedRegion = discoverRegion,
+                onSelectRegion = onSelectDiscoverRegion,
             )
         }
 
@@ -759,6 +771,117 @@ internal fun AppearanceSettingsCard(
 
             Text(
                 text = stringResource(R.string.settings_theme_system_caption),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun DiscoverRegionSettingsCard(
+    selectedRegion: DiscoverRegion,
+    onSelectRegion: (DiscoverRegion) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = MaterialTheme.shapes.large,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("settings_discover_region_card"),
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Public,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    text = stringResource(R.string.settings_discover_region_title),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .selectableGroup(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                DiscoverRegion.entries.forEach { region ->
+                    val isSelected = selectedRegion == region
+                    val labelRes = if (region == DiscoverRegion.INDIA) {
+                        R.string.settings_discover_region_india
+                    } else {
+                        R.string.settings_discover_region_worldwide
+                    }
+                    Surface(
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(
+                            width = if (isSelected) 1.5.dp else 1.dp,
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
+                            },
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .selectable(
+                                selected = isSelected,
+                                onClick = { onSelectRegion(region) },
+                                role = Role.RadioButton,
+                            )
+                            .testTag("discover_region_${region.key}"),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                text = stringResource(labelRes),
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            RadioButton(
+                                selected = isSelected,
+                                onClick = null,
+                                colors = RadioButtonDefaults.colors(
+                                    selectedColor = MaterialTheme.colorScheme.primary,
+                                    unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+
+            Text(
+                text = stringResource(R.string.settings_discover_region_caption),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

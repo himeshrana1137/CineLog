@@ -8,7 +8,13 @@ import com.example.data.firebase.REAUTH_REQUIRED_MESSAGE
 import com.example.data.firebase.formatTechnicalFirestoreError
 import com.example.data.firebase.isAuthSessionInvalidError
 import com.example.data.model.CineStatsSummary
+import com.example.data.model.DiscoverLanguages
+import com.example.data.model.DiscoverRegion
+import com.example.data.model.DiscoverRowId
+import com.example.data.model.DiscoverRowState
+import com.example.data.model.DiscoverSortOption
 import com.example.data.model.EpisodeWatchDateUtils
+import com.example.data.model.LanguageBrowseState
 import com.example.data.model.LanguageChipCount
 import com.example.data.model.MediaType
 import com.example.data.model.MovieDetails
@@ -52,6 +58,7 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -266,8 +273,20 @@ class CineLogViewModel(
     private val _discoverMediaFilter = MutableStateFlow(DiscoverMediaFilter.ALL)
     val discoverMediaFilter: StateFlow<DiscoverMediaFilter> = _discoverMediaFilter.asStateFlow()
 
-    private val _discoverLanguageFilter = MutableStateFlow("all")
+    private val _discoverLanguageFilter = MutableStateFlow(DiscoverLanguages.ALL)
     val discoverLanguageFilter: StateFlow<String> = _discoverLanguageFilter.asStateFlow()
+
+    private val _discoverSortOption = MutableStateFlow(DiscoverSortOption.POPULAR)
+    val discoverSortOption: StateFlow<DiscoverSortOption> = _discoverSortOption.asStateFlow()
+
+    private val _indiaRowStates = MutableStateFlow<Map<DiscoverRowId, DiscoverRowState>>(emptyMap())
+    val indiaRowStates: StateFlow<Map<DiscoverRowId, DiscoverRowState>> = _indiaRowStates.asStateFlow()
+
+    private val _languageBrowseState = MutableStateFlow(LanguageBrowseState())
+    val languageBrowseState: StateFlow<LanguageBrowseState> = _languageBrowseState.asStateFlow()
+
+    private var languageBrowseJob: Job? = null
+    private val inFlightIndiaRows = ConcurrentHashMap.newKeySet<DiscoverRowId>()
 
     private val _refreshTrigger = MutableStateFlow(0)
 
@@ -312,9 +331,10 @@ class CineLogViewModel(
 
     private val _watchProvidersCache = MutableStateFlow<Map<String, WatchProvidersRegion>>(emptyMap())
     val watchProvidersCache: StateFlow<Map<String, WatchProvidersRegion>> = _watchProvidersCache.asStateFlow()
-    private val attemptedProviderKeys = mutableSetOf<String>()
+    private val attemptedProviderKeys: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     val themeMode: StateFlow<ThemeMode> = settingsRepository.themeMode
+    val discoverRegion: StateFlow<DiscoverRegion> = settingsRepository.discoverRegion
 
     private val _tvMigrationCompleted = MutableStateFlow<Boolean?>(null)
     private var tvMigrationStartedThisSession = false
@@ -885,27 +905,27 @@ class CineLogViewModel(
             initialValue = DiscoverUiState.Loading,
         )
 
-    val discoverLanguageChips: StateFlow<List<LanguageChipCount>> = discoverState
-        .map { state ->
-            when (state) {
-                is DiscoverUiState.Success ->
-                    StatsCalculator.buildLanguageChips(state.movies.map { it.originalLanguage })
-                else -> emptyList()
-            }
+    val discoverLanguageChips: StateFlow<List<LanguageChipCount>> = MutableStateFlow(
+        DiscoverLanguages.SELECTABLE_OPTIONS.map { option ->
+            LanguageChipCount(
+                code = option.code,
+                label = option.label,
+                count = 0,
+            )
         }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-            initialValue = emptyList(),
-        )
+    ).asStateFlow()
 
     val filteredDiscoverMovies: StateFlow<List<MovieSummary>> = combine(
         discoverState,
         _discoverLanguageFilter,
-    ) { state, langFilter ->
+        _searchQuery,
+    ) { state, langFilter, query ->
         val raw = (state as? DiscoverUiState.Success)?.movies.orEmpty()
-        if (langFilter == "all") raw
-        else raw.filter { it.originalLanguage.equals(langFilter, ignoreCase = true) }
+        if (langFilter == DiscoverLanguages.ALL || query.isBlank()) {
+            raw
+        } else {
+            raw.filter { it.originalLanguage.equals(langFilter, ignoreCase = true) }
+        }
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
@@ -1421,12 +1441,266 @@ class CineLogViewModel(
     }
 
     fun onDiscoverMediaFilterSelected(filter: DiscoverMediaFilter) {
+        if (_discoverMediaFilter.value == filter) return
         _discoverMediaFilter.value = filter
-        _discoverLanguageFilter.value = "all"
+        val lang = _discoverLanguageFilter.value
+        if (lang != DiscoverLanguages.ALL && _searchQuery.value.isBlank()) {
+            startLanguageBrowse(
+                languageCode = lang,
+                mediaFilter = filter,
+                sortOption = _discoverSortOption.value,
+                region = discoverRegion.value,
+                reset = true,
+            )
+        }
     }
 
     fun onDiscoverLanguageSelected(code: String) {
-        _discoverLanguageFilter.value = code
+        val normalized = code.trim().lowercase(Locale.US).ifBlank { DiscoverLanguages.ALL }
+        _discoverLanguageFilter.value = normalized
+        if (normalized == DiscoverLanguages.ALL) {
+            languageBrowseJob?.cancel()
+            _languageBrowseState.value = LanguageBrowseState(
+                languageCode = DiscoverLanguages.ALL,
+                sortOption = _discoverSortOption.value,
+            )
+            return
+        }
+        if (_searchQuery.value.isBlank()) {
+            startLanguageBrowse(
+                languageCode = normalized,
+                mediaFilter = _discoverMediaFilter.value,
+                sortOption = _discoverSortOption.value,
+                region = discoverRegion.value,
+                reset = true,
+            )
+        }
+    }
+
+    fun onDiscoverSortOptionSelected(option: DiscoverSortOption) {
+        if (_discoverSortOption.value == option) return
+        _discoverSortOption.value = option
+        val lang = _discoverLanguageFilter.value
+        if (lang != DiscoverLanguages.ALL && _searchQuery.value.isBlank()) {
+            startLanguageBrowse(
+                languageCode = lang,
+                mediaFilter = _discoverMediaFilter.value,
+                sortOption = option,
+                region = discoverRegion.value,
+                reset = true,
+            )
+        }
+    }
+
+    fun loadIndiaRowIfNeeded(rowId: DiscoverRowId) {
+        if (discoverRegion.value != DiscoverRegion.INDIA) return
+        val existing = _indiaRowStates.value[rowId]
+        if (existing is DiscoverRowState.Success && !existing.isOfflineData) return
+        if (existing is DiscoverRowState.Loading) return
+        if (!inFlightIndiaRows.add(rowId)) return
+
+        fetchIndiaRow(rowId, forceRefresh = false)
+    }
+
+    fun retryIndiaRow(rowId: DiscoverRowId) {
+        if (discoverRegion.value != DiscoverRegion.INDIA) return
+        if (!inFlightIndiaRows.add(rowId)) return
+        fetchIndiaRow(rowId, forceRefresh = true)
+    }
+
+    private fun fetchIndiaRow(rowId: DiscoverRowId, forceRefresh: Boolean) {
+        if (!isOnline.value) {
+            inFlightIndiaRows.remove(rowId)
+            val cached = tmdbRepository.peekCachedIndiaDiscoverRow(rowId)
+            _indiaRowStates.update { current ->
+                current + (rowId to if (cached != null) {
+                    DiscoverRowState.Success(items = cached, isOfflineData = true)
+                } else {
+                    DiscoverRowState.Error(
+                        message = "No internet connection",
+                        isMissingApiKey = false,
+                    )
+                })
+            }
+            return
+        }
+
+        _indiaRowStates.update { it + (rowId to DiscoverRowState.Loading) }
+        viewModelScope.launch {
+            try {
+                val result = withTimeoutOrNull(discoverOverallTimeoutMillis) {
+                    tmdbRepository.getIndiaDiscoverRow(rowId = rowId, forceRefresh = forceRefresh)
+                } ?: Result.failure(
+                    SocketTimeoutException("Row load timed out after ${discoverOverallTimeoutMillis}ms")
+                )
+
+                result.fold(
+                    onSuccess = { items ->
+                        _indiaRowStates.update {
+                            it + (rowId to DiscoverRowState.Success(items = items, isOfflineData = false))
+                        }
+                        if (items.isNotEmpty()) {
+                            prefetchProvidersForCards(items.take(6))
+                        }
+                    },
+                    onFailure = { error ->
+                        Log.e(
+                            TAG,
+                            "India discover row [${rowId.key}] failed: ${error::class.java.name}: ${error.message}",
+                            error,
+                        )
+                        val isMissingKey = error is TmdbApiKeyMissingException
+                        val cached = tmdbRepository.peekCachedIndiaDiscoverRow(rowId)
+                        _indiaRowStates.update { current ->
+                            current + (rowId to if (!isMissingKey && cached != null) {
+                                DiscoverRowState.Success(items = cached, isOfflineData = true)
+                            } else {
+                                DiscoverRowState.Error(
+                                    message = if (isMissingKey) {
+                                        error.localizedMessage ?: "TMDB API key is not configured."
+                                    } else {
+                                        "Could not load ${rowId.title}."
+                                    },
+                                    isMissingApiKey = isMissingKey,
+                                )
+                            })
+                        }
+                    },
+                )
+            } finally {
+                inFlightIndiaRows.remove(rowId)
+            }
+        }
+    }
+
+    fun loadNextLanguagePage() {
+        val current = _languageBrowseState.value
+        val lang = _discoverLanguageFilter.value
+        if (lang == DiscoverLanguages.ALL || _searchQuery.value.isNotBlank()) return
+        if (current.isLoadingInitial || current.isLoadingMore || !current.hasMore) return
+        if (!current.languageCode.equals(lang, ignoreCase = true)) return
+        if (!isOnline.value) return
+
+        startLanguageBrowse(
+            languageCode = lang,
+            mediaFilter = _discoverMediaFilter.value,
+            sortOption = _discoverSortOption.value,
+            region = discoverRegion.value,
+            reset = false,
+        )
+    }
+
+    fun retryLanguageBrowse() {
+        val lang = _discoverLanguageFilter.value
+        if (lang == DiscoverLanguages.ALL) return
+        val current = _languageBrowseState.value
+        val reset = current.items.isEmpty() || !current.languageCode.equals(lang, ignoreCase = true)
+        startLanguageBrowse(
+            languageCode = lang,
+            mediaFilter = _discoverMediaFilter.value,
+            sortOption = _discoverSortOption.value,
+            region = discoverRegion.value,
+            reset = reset,
+            forceRefresh = true,
+        )
+    }
+
+    private fun startLanguageBrowse(
+        languageCode: String,
+        mediaFilter: DiscoverMediaFilter,
+        sortOption: DiscoverSortOption,
+        region: DiscoverRegion,
+        reset: Boolean,
+        forceRefresh: Boolean = false,
+    ) {
+        val nextPage = if (reset) 1 else (_languageBrowseState.value.page + 1).coerceAtLeast(1)
+        if (reset) {
+            languageBrowseJob?.cancel()
+            _languageBrowseState.value = LanguageBrowseState(
+                languageCode = languageCode,
+                sortOption = sortOption,
+                items = emptyList(),
+                page = 0,
+                totalPages = 1,
+                isLoadingInitial = isOnline.value,
+                isLoadingMore = false,
+                hasMore = false,
+                errorMessage = if (!isOnline.value) "No internet connection" else null,
+            )
+            if (!isOnline.value) return
+        } else {
+            _languageBrowseState.update {
+                it.copy(isLoadingMore = true, errorMessage = null)
+            }
+        }
+
+        val includeMovies = mediaFilter == DiscoverMediaFilter.ALL || mediaFilter == DiscoverMediaFilter.MOVIES
+        val includeTv = mediaFilter == DiscoverMediaFilter.ALL || mediaFilter == DiscoverMediaFilter.TV_SHOWS
+
+        languageBrowseJob = viewModelScope.launch {
+            val result = withTimeoutOrNull(discoverOverallTimeoutMillis) {
+                tmdbRepository.discoverByLanguage(
+                    languageCode = languageCode,
+                    includeMovies = includeMovies,
+                    includeTv = includeTv,
+                    sortOption = sortOption,
+                    discoverRegion = region,
+                    page = nextPage,
+                    forceRefresh = forceRefresh,
+                )
+            } ?: Result.failure(
+                SocketTimeoutException("Language discover timed out after ${discoverOverallTimeoutMillis}ms")
+            )
+
+            result.fold(
+                onSuccess = { pageResult ->
+                    _languageBrowseState.update { current ->
+                        val merged = if (reset) {
+                            pageResult.items
+                        } else {
+                            (current.items + pageResult.items).distinctBy { it.uniqueKey }
+                        }
+                        current.copy(
+                            languageCode = languageCode,
+                            sortOption = sortOption,
+                            items = merged,
+                            page = pageResult.page,
+                            totalPages = pageResult.totalPages,
+                            isLoadingInitial = false,
+                            isLoadingMore = false,
+                            hasMore = pageResult.page < pageResult.totalPages && pageResult.items.isNotEmpty(),
+                            errorMessage = null,
+                            isMissingApiKey = false,
+                            isOfflineData = false,
+                        )
+                    }
+                    if (pageResult.items.isNotEmpty()) {
+                        prefetchProvidersForCards(pageResult.items.take(8))
+                    }
+                },
+                onFailure = { error ->
+                    Log.e(
+                        TAG,
+                        "Language discover failed (lang=$languageCode, filter=$mediaFilter, sort=$sortOption, page=$nextPage): " +
+                            "${error::class.java.name}: ${error.message}",
+                        error,
+                    )
+                    val isMissingKey = error is TmdbApiKeyMissingException
+                    _languageBrowseState.update { current ->
+                        current.copy(
+                            isLoadingInitial = false,
+                            isLoadingMore = false,
+                            errorMessage = if (isMissingKey) {
+                                error.localizedMessage ?: "TMDB API key is not configured."
+                            } else {
+                                DISCOVER_ERROR_MESSAGE
+                            },
+                            isMissingApiKey = isMissingKey,
+                        )
+                    }
+                },
+            )
+        }
     }
 
     fun retryDiscover() {
@@ -1437,6 +1711,9 @@ class CineLogViewModel(
             return
         }
         _refreshTrigger.value += 1
+        if (_discoverLanguageFilter.value != DiscoverLanguages.ALL && _searchQuery.value.isBlank()) {
+            retryLanguageBrowse()
+        }
     }
 
     /**
@@ -3049,6 +3326,25 @@ class CineLogViewModel(
     fun setThemeMode(mode: ThemeMode) {
         viewModelScope.launch {
             settingsRepository.setThemeMode(mode)
+        }
+    }
+
+    fun setDiscoverRegion(region: DiscoverRegion) {
+        val previous = discoverRegion.value
+        viewModelScope.launch {
+            settingsRepository.setDiscoverRegion(region)
+        }
+        if (previous != region) {
+            val lang = _discoverLanguageFilter.value
+            if (lang != DiscoverLanguages.ALL && _searchQuery.value.isBlank()) {
+                startLanguageBrowse(
+                    languageCode = lang,
+                    mediaFilter = _discoverMediaFilter.value,
+                    sortOption = _discoverSortOption.value,
+                    region = region,
+                    reset = true,
+                )
+            }
         }
     }
 

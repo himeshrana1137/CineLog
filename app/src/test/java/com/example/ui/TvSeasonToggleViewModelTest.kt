@@ -67,6 +67,40 @@ class TvSeasonToggleViewModelTest : FirestoreEmulatorTestBase() {
             bearerAuth: String?,
         ) = TmdbSearchResponse()
 
+        override suspend fun discoverMoviesFiltered(
+            withOriginalLanguage: String?,
+            region: String?,
+            watchRegion: String?,
+            withWatchProviders: String?,
+            withWatchMonetizationTypes: String?,
+            withReleaseType: String?,
+            primaryReleaseDateGte: String?,
+            primaryReleaseDateLte: String?,
+            sortBy: String,
+            voteCountGte: Int?,
+            page: Int,
+            includeAdult: Boolean,
+            language: String,
+            apiKey: String?,
+            bearerAuth: String?,
+        ) = TmdbSearchResponse()
+
+        override suspend fun discoverTvShows(
+            withOriginalLanguage: String?,
+            watchRegion: String?,
+            withWatchProviders: String?,
+            withWatchMonetizationTypes: String?,
+            firstAirDateGte: String?,
+            firstAirDateLte: String?,
+            sortBy: String,
+            voteCountGte: Int?,
+            page: Int,
+            includeAdult: Boolean,
+            language: String,
+            apiKey: String?,
+            bearerAuth: String?,
+        ) = TmdbTvSearchResponse()
+
         override suspend fun getMovieDetails(
             movieId: Long,
             apiKey: String?,

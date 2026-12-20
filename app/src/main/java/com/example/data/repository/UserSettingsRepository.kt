@@ -10,6 +10,7 @@ import com.example.data.firebase.handleFirestoreError
 import com.example.data.firebase.observeAuthGatedFirestoreStream
 import com.example.data.firebase.verifyReadOnlyServerFetch
 import com.example.data.model.AccentPreset
+import com.example.data.model.DiscoverRegion
 import com.example.data.model.UserSettings
 import com.example.ui.theme.ThemeMode
 import com.google.firebase.Firebase
@@ -59,6 +60,12 @@ class UserSettingsRepository(
 
     suspend fun setThemeMode(mode: ThemeMode) {
         ThemePreferencesStore.setThemeMode(mode, appContext)
+    }
+
+    val discoverRegion: StateFlow<DiscoverRegion> = ThemePreferencesStore.discoverRegion
+
+    suspend fun setDiscoverRegion(region: DiscoverRegion) {
+        ThemePreferencesStore.setDiscoverRegion(region, appContext)
     }
 
     private fun requireUserId(): String =

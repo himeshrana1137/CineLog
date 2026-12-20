@@ -20,6 +20,7 @@ import kotlin.math.roundToInt
 data class TmdbSearchResponse(
     val page: Int = 1,
     val results: List<TmdbMovieDto> = emptyList(),
+    @Json(name = "total_pages") val totalPages: Int = 1,
     @Json(name = "total_results") val totalResults: Int = 0,
 )
 
@@ -53,6 +54,7 @@ data class TmdbMovieDto(
 data class TmdbTvSearchResponse(
     val page: Int = 1,
     val results: List<TmdbTvDto> = emptyList(),
+    @Json(name = "total_pages") val totalPages: Int = 1,
     @Json(name = "total_results") val totalResults: Int = 0,
 )
 

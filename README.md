@@ -87,6 +87,9 @@ CineLog is a native Android cinema tracking platform crafted for moviegoers and 
 - **Combined Movies & TV Search**: Unified exploration across the entire TMDB catalog with dedicated filters for All, Movies, and TV Shows.
 - **Trending & Popular Feeds**: Dynamic carousels for weekly trending media and popular releases.
 - **Regional & Language Filtering**: Filter by original audio language (Hindi, English, regional Indian cinema, foreign languages).
+- **India-Focused Discover Rows**: Lazy-loaded horizontal rows (cached for 6 hours) for Trending in India, In theatres in India, Hindi series and shows, South Indian cinema, Gujarati, and Popular on Indian OTT.
+- **Server-Side Language Browse**: Pick from 13 languages (plus All) to fetch TMDB titles directly with `All / Movies / TV Shows` filtering, `Popular / Newest / Top rated` sorting, and infinite scrolling.
+- **Discover Region Setting**: Switch between **India** (default) and **Worldwide** in Settings (stored locally per device) to show or hide regional rows and apply `region`/`watch_region` parameters.
 - **India OTT Streaming Providers**: View real-time Stream, Rent, and Buy provider badges for the India region (`IN`) powered by JustWatch data.
 - **Trailers with Auto-Fallback**: Lazy-loaded YouTube trailers (`android-youtube-player`) with season-preferred ordering, a **Try another video** switcher for multiple candidates, and an automatic fallback to the YouTube app or browser on error or 6-second timeout.
 - **Reliable TMDB Access**: Uses DNS over HTTPS fallback (Cloudflare, then Google, then system DNS) strictly for TMDB hosts (`api.themoviedb.org`, `image.tmdb.org`), bounded retries, an error card with **Retry**, cached **Offline data**, and a **Connection check** tool in Settings.
@@ -361,6 +364,7 @@ The project's `.gitignore` file is strictly configured to exclude all of these p
 - **Discover keeps loading**: Some mobile networks block TMDB DNS requests. CineLog falls back to DNS over HTTPS for TMDB hosts; if it still stalls, set your phone's Private DNS to `one.one.one.one`.
 - **Google sign-in fails on a new build**: Run `./gradlew signingReport` and add the debug SHA-1 fingerprint to your Firebase Android app settings.
 - **`PERMISSION_DENIED` while syncing**: Tap **Sync now**, sign in again, and confirm that the Firestore security rules are deployed.
+- **An India row is empty**: Some languages have fewer titles on TMDB (for example, Gujarati). A row hides itself when it has fewer than 3 items, and you can switch the Discover region between **India** and **Worldwide** in Settings.
 
 ---
 
